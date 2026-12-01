@@ -3,7 +3,7 @@ import data from '../data.json' with {type:'json'};
 import {buildSchedule,validateSettings} from '../notification-logic.js';
 
 // Bump with changes to scheduling rules or bundled timetable. Existing sent jobs survive rebuilds.
-export const REVISION='2026-11-12-push-1';
+export const REVISION='2026-12-01-day-times-1';
 const encoder=new TextEncoder();
 export const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))),v=>v.toString(16).padStart(2,'0')).join('');
 export function validEndpoint(endpoint){try{const u=new URL(endpoint);return u.protocol==='https:'&&!u.username&&!u.password&&(!u.port||u.port==='443')&&(u.hostname==='fcm.googleapis.com'||u.hostname==='fcmregistrations.googleapis.com'||u.hostname==='updates.push.services.mozilla.com'||u.hostname.endsWith('.push.services.mozilla.com')||u.hostname==='web.push.apple.com'||u.hostname.endsWith('.notify.windows.com'));}catch{return false;}}
@@ -19,20 +19,22 @@ export function validateSelection(s){
 }
 function ready(env){return Boolean(env.DB&&env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY&&env.DISPATCH_SECRET&&env.SERVICE_URL);}
 async function replaceJobs(env,id,selection,settings,now=Date.now()){
- const jobs=buildSchedule(data,selection,settings,now).map(j=>({id:id+'|'+j.key,subscriber:id,due:j.due,starts:j.starts,payload:JSON.stringify(j.payload)}));
+ // The historical starts column is the delivery deadline: class start for
+ // relative reminders, Warsaw midnight after the lesson day for clock reminders.
+ const jobs=buildSchedule(data,selection,settings,now).map(j=>({id:id+'|'+j.key,subscriber:id,due:j.due,starts:j.expires??j.starts,payload:JSON.stringify(j.payload)}));
  return [env.DB.prepare("DELETE FROM jobs WHERE subscriber=? AND state='pending'").bind(id),env.DB.prepare("INSERT OR IGNORE INTO jobs(id,subscriber,due,starts,payload) SELECT json_extract(value,'$.id'),json_extract(value,'$.subscriber'),json_extract(value,'$.due'),json_extract(value,'$.starts'),json_extract(value,'$.payload') FROM json_each(?)").bind(JSON.stringify(jobs))];
 }
 async function remove(env,id){await env.DB.batch([env.DB.prepare('DELETE FROM jobs WHERE subscriber=?').bind(id),env.DB.prepare('DELETE FROM subscriptions WHERE id=?').bind(id)]);}
 async function send(env,subscription,payload,ttl){
  let init;
- try{init=await buildPushPayload({data:JSON.stringify(payload),options:{ttl:Math.max(0,Math.min(900,ttl))}},{...subscription},{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY});}catch(error){throw Error('Encryption '+error.name);}
+ try{init=await buildPushPayload({data:JSON.stringify(payload),options:{ttl:Math.max(1,Math.min(900,ttl))}},{...subscription},{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY});}catch(error){throw Error('Encryption '+error.name);}
  try{return await fetch(subscription.endpoint,{...init,redirect:'manual',signal:AbortSignal.timeout(15000)});}catch(error){throw Error('Delivery '+error.name+': '+String(error.message).replace(/https?:\/\/[^\s)]+/g,'[URL]').replace(/[A-Za-z0-9_+/=-]{24,}/g,'[redacted]').slice(0,200));}
 }
 async function dispatch(env,id){
  const now=Date.now();
  const job=await env.DB.prepare("UPDATE jobs SET state='sending',lease=?,attempts=attempts+1 WHERE id=? AND due<=? AND (state='pending' OR (state='sending' AND lease<?)) RETURNING *").bind(now+120000,id,now,now).first();
  if(!job)return;
- if(job.starts<=now||job.due<now-900000||job.attempts>5){await env.DB.prepare("UPDATE jobs SET state='expired' WHERE id=?").bind(id).run();return;}
+ if(job.starts<=now+1000||job.due<now-900000||job.attempts>5){await env.DB.prepare("UPDATE jobs SET state='expired' WHERE id=?").bind(id).run();return;}
  const sub=await env.DB.prepare('SELECT subscription FROM subscriptions WHERE id=?').bind(job.subscriber).first();if(!sub)return;
  try{
   const response=await send(env,JSON.parse(sub.subscription),JSON.parse(job.payload),Math.floor(Math.min(job.starts-now,900000)/1000));
@@ -55,7 +57,7 @@ export default {
   }
   if(origin&&origin!==env.APP_ORIGIN)return reply({error:'Origin not allowed'},403);
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-  if(request.method==='GET'&&url.pathname==='/api/config')return reply({ready:ready(env),publicKey:env.VAPID_PUBLIC_KEY||null});
+  if(request.method==='GET'&&url.pathname==='/api/config')return reply({ready:ready(env),publicKey:env.VAPID_PUBLIC_KEY||null,features:{dayTimes:true}});
   if(request.method==='GET'&&url.pathname==='/health'){
    try{await env.DB.prepare('SELECT 1 FROM subscriptions LIMIT 1').first();return reply({ok:ready(env),revision:REVISION},ready(env)?200:503);}catch{return reply({ok:false},503);}
   }
@@ -79,19 +81,21 @@ export default {
    if(request.method!=='PUT'||match[2])return reply({error:'Method not allowed'},405);
    if(Number(request.headers.get('Content-Length'))>12000)return reply({error:'Zbyt duży zapis.'},413);
    const text=await request.text();if(text.length>12000)return reply({error:'Zbyt duży zapis.'},413);
-   const body=JSON.parse(text),subscription=validateSubscription(body.subscription),selection=validateSelection(body.selection),settings=validateSettings(body.settings);
+   const body=JSON.parse(text),subscription=validateSubscription(body.subscription),selection=validateSelection(body.selection),settings=validateSettings(body.settings,existing?JSON.parse(existing.settings):undefined);
    if(!settings.enabled){await remove(env,id);return reply({ok:true});}
    const endpointHash=await digest(subscription.endpoint),other=await env.DB.prepare('SELECT id FROM subscriptions WHERE endpoint_hash=?').bind(endpointHash).first();
    if(other&&other.id!==id)return reply({error:'To urządzenie ma już subskrypcję. Wyłącz ją i włącz ponownie.'},409);
    const now=Date.now(),statements=await replaceJobs(env,id,selection,settings,now);
    await env.DB.batch([env.DB.prepare('INSERT INTO subscriptions(id,token_hash,endpoint_hash,subscription,selection,settings,revision,updated) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subscription=excluded.subscription,selection=excluded.selection,settings=excluded.settings,revision=excluded.revision,updated=excluded.updated').bind(id,tokenHash,endpointHash,JSON.stringify(subscription),JSON.stringify(selection),JSON.stringify(settings),REVISION,now),...statements]);
-   return reply({ok:true,selection,scheduled:buildSchedule(data,selection,settings,now).length});
+   return reply({ok:true,selection,settings,scheduled:buildSchedule(data,selection,settings,now).length});
   }catch(error){if(error instanceof SyntaxError)return reply({error:'Nieprawidłowy zapis.'},400);if(!String(error.message).includes('D1'))return reply({error:error.message},400);console.error('Subscription database error');return reply({error:'Nie udało się zapisać ustawień. Spróbuj ponownie.'},500);}
  },
  async scheduled(controller,env,ctx){
   if(!ready(env))return;
   const stale=await env.DB.prepare('SELECT id,selection,settings FROM subscriptions WHERE revision<? ORDER BY revision LIMIT 5').bind(REVISION).all();
-  for(const sub of stale.results){const statements=await replaceJobs(env,sub.id,JSON.parse(sub.selection),JSON.parse(sub.settings));await env.DB.batch([...statements,env.DB.prepare('UPDATE subscriptions SET revision=? WHERE id=?').bind(REVISION,sub.id)]);}
+  // Keep the existing 15-minute delivery window during revision upgrades.
+  // Stable job IDs retain sent/failed history and prevent duplicate sends.
+  for(const sub of stale.results){const statements=await replaceJobs(env,sub.id,JSON.parse(sub.selection),JSON.parse(sub.settings),Date.now()-900000);await env.DB.batch([...statements,env.DB.prepare('UPDATE subscriptions SET revision=? WHERE id=?').bind(REVISION,sub.id)]);}
   const now=Date.now();
   // Daily housekeeping avoids scanning all jobs on every minute of the free D1 quota.
   const clock=new Date(now);

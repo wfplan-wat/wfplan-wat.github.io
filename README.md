@@ -10,7 +10,7 @@ Wymagany Node.js 22 lub nowszy. Frontend nie wymaga instalacji zależności. Zap
 
 ```sh
 node serve.js
-node --test data.test.js map.test.js notification.test.js calendar.test.js blocks.test.js
+node --test data.test.js map.test.js notification.test.js calendar.test.js blocks.test.js day-time.test.js
 node validate.js
 ```
 
@@ -33,6 +33,6 @@ Adres lokalny: http://127.0.0.1:4173. Pliki aplikacji znajdują się w katalogu 
 
 ## Prywatność
 
-Wybór grupy i ustawienia przypomnień są zapisywane w lokalnej pamięci przeglądarki. Powiadomienia są domyślnie wyłączone. Dopiero po udzieleniu zgody i zapisaniu włączonych powiadomień backend Cloudflare Workers/D1 przechowuje subskrypcję push urządzenia, losowy identyfikator i skrót tokenu zarządzającego, wybraną grupę oraz harmonogram. Wyłączenie powiadomień usuwa subskrypcję i jej zadania. Szczegóły: `push/README.md`. Brak kont użytkowników i analityki. Czcionki są pobierane z Google Fonts; aplikacja działa również na czcionkach systemowych.
+Wybór grupy i ustawienia przypomnień są zapisywane w lokalnej pamięci przeglądarki. Można łączyć wyprzedzenia względem rozpoczęcia zajęć z konkretnymi godzinami w dniu zajęć, osobno dla WF i METODYKI (łącznie do 12 przypomnień na rodzaj). Godziny dotyczą Warszawy. Tryb o konkretnej godzinie działa również po rozpoczęciu zajęć; minione godziny nie są nadrabiane. Powiadomienia są domyślnie wyłączone. Dopiero po udzieleniu zgody i zapisaniu włączonych powiadomień backend Cloudflare Workers/D1 przechowuje subskrypcję push urządzenia, losowy identyfikator i skrót tokenu zarządzającego, wybraną grupę oraz harmonogram. Wyłączenie powiadomień usuwa subskrypcję i jej zadania. Szczegóły: `push/README.md`. Brak kont użytkowników i analityki. Czcionki są pobierane z Google Fonts; aplikacja działa również na czcionkach systemowych.
 
 

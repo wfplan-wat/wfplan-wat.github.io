@@ -28,20 +28,30 @@ export function setupNotifications(){
  function preview(){
   try{draft=collect();const job=data&&selection?buildSchedule(data,selection,{...draft,enabled:true})[0]:null;
    $('notification-preview').innerHTML=job?`<small>PRZYKŁAD NAJBLIŻSZEGO PRZYPOMNIENIA</small><strong>${esc(job.payload.title)}</strong><span>${esc(job.payload.body).replace(/\n/g,'<br>')}</span>`:'Brak przyszłych przypomnień przy tych ustawieniach.';
-  }catch{$('notification-preview').textContent='Uzupełnij wyprzedzenia, aby zobaczyć podgląd.';}
+  }catch{$('notification-preview').textContent='Uzupełnij wyprzedzenia i godziny, aby zobaczyć podgląd.';}
  }
  function row(r,kind,index){const unit=r.minutes%1440===0?1440:r.minutes%60===0?60:1;return `<div class="reminder-row"><label class="reminder-check"><input type="checkbox" data-enabled ${r.enabled?'checked':''} aria-label="Włącz przypomnienie ${index+1}"></label><label class="sr-only" for="${kind}-${index}-value">Wyprzedzenie przypomnienia ${index+1}</label><input id="${kind}-${index}-value" data-value type="number" min="1" max="43200" step="1" value="${r.minutes/unit}" inputmode="numeric"><label class="sr-only" for="${kind}-${index}-unit">Jednostka przypomnienia ${index+1}</label><select id="${kind}-${index}-unit" data-unit>${units.map(u=>`<option value="${u.value}" ${u.value===unit?'selected':''}>${u.label}</option>`).join('')}</select><span>przed</span><button type="button" class="remove-reminder" aria-label="Usuń przypomnienie ${index+1}">×</button></div>`;}
- function renderGroup(kind){const group=draft[kind];$('notification-'+kind+'-enabled').checked=group.enabled;$('reminders-'+kind).innerHTML=group.reminders.map((r,i)=>row(r,kind,i)).join('');
-  $('reminders-'+kind).querySelectorAll('.remove-reminder').forEach(b=>b.onclick=()=>{b.parentElement.remove();preview();});
+ function dayTimeRow(r,kind,index){return `<div class="reminder-row day-time-row"><label class="reminder-check"><input type="checkbox" data-enabled ${r.enabled?'checked':''} aria-label="Włącz przypomnienie o godzinie ${esc(r.time)}"></label><span class="day-time-caption">W dniu zajęć o</span><label class="sr-only" for="${kind}-time-${index}">Godzina powiadomienia ${index+1}</label><input id="${kind}-time-${index}" data-time type="time" step="60" value="${esc(r.time)}" required><button type="button" class="remove-reminder" aria-label="Usuń przypomnienie o godzinie ${esc(r.time)}">×</button></div>`;}
+ const emptyTimes='<p class="notification-empty">Brak przypomnień o stałej godzinie.</p>';
+ function renderGroup(kind){
+  const group=draft[kind];$('notification-'+kind+'-enabled').checked=group.enabled;
+  $('reminders-'+kind).innerHTML=group.reminders.map((r,i)=>row(r,kind,i)).join('');
+  $('day-times-'+kind).innerHTML=group.dayTimes.length?group.dayTimes.map((r,i)=>dayTimeRow(r,kind,i)).join(''):emptyTimes;
+  for(const id of ['reminders-'+kind,'day-times-'+kind])$(id).querySelectorAll('.remove-reminder').forEach(b=>b.onclick=()=>{b.parentElement.remove();if(id.startsWith('day-times-')&&!$(id).querySelector('.day-time-row'))$(id).innerHTML=emptyTimes;preview();});
  }
  function collect(){const result={enabled:$('notifications-enabled').checked};
-  for(const kind of ['wf','methodical'])result[kind]={enabled:$('notification-'+kind+'-enabled').checked,reminders:[...$('reminders-'+kind).children].map(row=>({enabled:row.querySelector('[data-enabled]').checked,minutes:Number(row.querySelector('[data-value]').value)*Number(row.querySelector('[data-unit]').value)}))};
-  return validateSettings(result);
+  for(const kind of ['wf','methodical'])result[kind]={
+   enabled:$('notification-'+kind+'-enabled').checked,
+   reminders:[...$('reminders-'+kind).children].map(row=>({enabled:row.querySelector('[data-enabled]').checked,minutes:Number(row.querySelector('[data-value]').value)*Number(row.querySelector('[data-unit]').value)})),
+   dayTimes:[...$('day-times-'+kind).querySelectorAll('.day-time-row')].map(row=>({enabled:row.querySelector('[data-enabled]').checked,time:row.querySelector('[data-time]').value}))
+  };return validateSettings(result);
  }
  function render(){draft=structuredClone(state.settings);$('notifications-enabled').checked=draft.enabled;for(const kind of ['wf','methodical'])renderGroup(kind);$('notification-group').textContent=groupLabel(selection);$('notification-test').disabled=!state.settings.enabled||busy;preview();}
  async function registration(){await navigator.serviceWorker.register('sw.js');return navigator.serviceWorker.ready;}
  async function sync(settings,target){
-  if(!config?.ready)await loadConfig();credentials(state);persist();
+  if(!config?.ready)await loadConfig();
+  if(['wf','methodical'].some(k=>settings[k].enabled&&settings[k].dayTimes.some(r=>r.enabled))&&!config.features?.dayTimes)throw Error('Przypomnienia o godzinie są chwilowo niedostępne. Odśwież aplikację i spróbuj ponownie.');
+  credentials(state);persist();
   const reg=await registration();let sub=await reg.pushManager.getSubscription();
   if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64Bytes(config.publicKey)});
   const result=await api(endpoint(),'PUT',{subscription:sub.toJSON(),selection:target,settings});
@@ -58,7 +68,7 @@ export function setupNotifications(){
   status('Sprawdzanie powiadomień…');
   try{await loadConfig();$('notifications-enabled').disabled=false;$('notification-test').disabled=!state.settings.enabled;
    if(Notification.permission==='denied')status('Powiadomienia są zablokowane w ustawieniach przeglądarki. Zmień uprawnienia witryny, aby je włączyć.',true);
-   else status(state.settings.enabled?`Powiadomienia włączone: ${groupLabel(state.syncedSelection)}.`:'Powiadomienia są wyłączone. Ustaw wyprzedzenia i zapisz.');
+   else status(state.settings.enabled?`Powiadomienia włączone: ${groupLabel(state.syncedSelection)}.`:'Powiadomienia są wyłączone. Ustaw przypomnienia i zapisz.');
   }catch(e){status(e.message,true);}
  };
  $('notification-close').onclick=()=>{if(!busy)dialog.close();};
@@ -69,9 +79,21 @@ export function setupNotifications(){
    const permission=await Notification.requestPermission();if(permission!=='granted'){$('notifications-enabled').checked=false;status('Zgoda na powiadomienia nie została udzielona. Możesz nadal zapisać wyprzedzenia.',true);return;}
   }preview();
  };
- for(const kind of ['wf','methodical'])$('add-'+kind+'-reminder').onclick=()=>{try{draft=collect();if(draft[kind].reminders.length>=12)throw Error('Możesz dodać do 12 przypomnień.');let value=30;while(draft[kind].reminders.some(r=>r.minutes===value))value+=30;draft[kind].reminders.push({minutes:value,enabled:true});renderGroup(kind);preview();}catch(e){status(e.message,true);}};
+ for(const kind of ['wf','methodical']){
+  const ensureRoom=()=>{draft=collect();if(draft[kind].reminders.length+draft[kind].dayTimes.length>=12)throw Error('Możesz dodać łącznie do 12 przypomnień dla rodzaju zajęć.');};
+  $('add-'+kind+'-reminder').onclick=()=>{try{ensureRoom();let value=30;while(draft[kind].reminders.some(r=>r.minutes===value))value+=30;draft[kind].reminders.push({minutes:value,enabled:true});renderGroup(kind);preview();}catch(e){status(e.message,true);}};
+  $('add-'+kind+'-day-time').onclick=()=>{try{ensureRoom();let minute=420,time;do{time=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');minute=(minute+30)%1440;}while(draft[kind].dayTimes.some(r=>r.time===time));draft[kind].dayTimes.push({time,enabled:true});renderGroup(kind);preview();}catch(e){status(e.message,true);}};
+ }
  dialog.addEventListener('input',e=>{if(e.target.closest('.notification-group'))preview();});
- $('notification-defaults').onclick=()=>{const enabled=$('notifications-enabled').checked;draft=defaultSettings();draft.enabled=enabled;for(const kind of ['wf','methodical'])renderGroup(kind);preview();status('Przywrócono domyślne wyprzedzenia. Zapisz, aby zastosować.');};
+ $('notification-defaults').onclick=()=>{try{
+  const defaults=defaultSettings(),next={enabled:$('notifications-enabled').checked};
+  for(const kind of ['wf','methodical']){
+   const dayTimes=[...$('day-times-'+kind).querySelectorAll('.day-time-row')].map(row=>({enabled:row.querySelector('[data-enabled]').checked,time:row.querySelector('[data-time]').value}));
+   if(defaults[kind].reminders.length+dayTimes.length>12)throw Error('Usuń część godzin, aby zmieścić domyślne wyprzedzenia w limicie 12 przypomnień.');
+   next[kind]={enabled:$('notification-'+kind+'-enabled').checked,reminders:defaults[kind].reminders,dayTimes};
+  }
+  draft=next;for(const kind of ['wf','methodical'])renderGroup(kind);preview();status('Przywrócono domyślne wyprzedzenia. Wybrane godziny zostały zachowane. Zapisz, aby zastosować.');
+ }catch(e){status(e.message,true);}};
  $('notification-form').onsubmit=async e=>{
   e.preventDefault();if(busy)return;
   try{const settings=collect();if(settings.enabled&&(!supported||Notification.permission!=='granted'))throw Error('Najpierw zezwól na powiadomienia w przeglądarce.');

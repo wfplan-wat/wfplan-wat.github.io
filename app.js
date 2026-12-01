@@ -1,10 +1,10 @@
-import {monthCells,shiftMonth} from './calendar.js?v=20261121-block-labels';
-import {setupNotifications} from './notifications.js?v=20261121-block-labels';
-import {blockStart,blockLabel} from './blocks.js?v=20261121-block-labels';
+import {monthCells,shiftMonth} from './calendar.js?v=20261201-day-times';
+import {setupNotifications} from './notifications.js?v=20261201-day-times';
+import {blockStart,blockLabel} from './blocks.js?v=20261201-day-times';
 const notifications=setupNotifications();
 import {locationButton,setupLocationMap} from './location-map.js';
 const closeLocationMap=setupLocationMap();
-import {iso,addDays,monday,filterEvents,ics,isMethodicalEvent,isMakeupEvent,isReplacedEvent,methodicalEventLabel,makeupTitle,replacementTitle,nextMethodicalEvent,methodicalWarning} from './logic.js?v=20261121-block-labels';
+import {iso,addDays,monday,filterEvents,ics,isMethodicalEvent,isMakeupEvent,isReplacedEvent,methodicalEventLabel,makeupTitle,replacementTitle,nextMethodicalEvent,methodicalWarning} from './logic.js?v=20261201-day-times';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateObj=s=>new Date(s+'T12:00:00');

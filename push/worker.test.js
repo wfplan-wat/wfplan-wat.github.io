@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createECDH,randomBytes,hkdfSync,createDecipheriv,createPublicKey,verify} from 'node:crypto';
 import worker,{validEndpoint,validateSelection,digest} from './worker.js';
-import {defaultSettings} from '../notification-logic.js';
+import {defaultSettings,buildSchedule,eventKind,eventStart} from '../notification-logic.js';
 
 function database(){const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
  const prepare=sql=>({bind(...args){return {first:async()=>db.prepare(sql).get(...args)||null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>db.prepare(sql).run(...args)};},first:async()=>db.prepare(sql).get()||null,all:async()=>({results:db.prepare(sql).all()}),run:async()=>db.prepare(sql).run()});
@@ -70,4 +70,34 @@ test('Transient push failures retry after a lease, and never immediately duplica
  globalThis.fetch=async(url,init)=>{if(url!==f.subscription.endpoint)return worker.fetch(new Request(url,init),f.env);calls++;return new Response(null,{status:calls===1?503:201});};
  const tick=async()=>{let pending;await worker.scheduled({},f.env,{waitUntil:p=>{pending=p;}});await pending;};
  try{await tick();assert.equal(calls,1);assert.equal(f.env.DB.raw.prepare("SELECT state FROM jobs WHERE id='retry'").get().state,'sending');await tick();assert.equal(calls,1);f.env.DB.raw.prepare("UPDATE jobs SET lease=0 WHERE id='retry'").run();await tick();assert.equal(calls,2);assert.equal(f.env.DB.raw.prepare("SELECT state FROM jobs WHERE id='retry'").get().state,'sent');}finally{globalThis.fetch=original;}
+});
+
+test('API stores real clock jobs, preserves them for legacy clients, and accepts explicit removal',async()=>{
+ const f=fixture();f.settings.wf.dayTimes=[{time:'07:05',enabled:true}];f.settings.methodical.dayTimes=[{time:'06:30',enabled:false}];
+ const body={subscription:f.subscription,settings:f.settings,selection:f.selection};
+ const response=await f.call('PUT',body);assert.equal(response.status,200);assert.deepEqual((await response.json()).settings.wf.dayTimes,f.settings.wf.dayTimes);
+ const rows=f.env.DB.raw.prepare("SELECT due,starts,payload FROM jobs WHERE subscriber=? AND id LIKE '%|at|07:05'").all(f.id);assert.ok(rows.length>0);
+ const format=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ for(const row of rows){const date=new URL(JSON.parse(row.payload).url).searchParams.get('date');assert.equal(format.format(row.due),date+' 07:05');const next=new Date(Date.parse(date+'T12:00:00Z')+86400000).toISOString().slice(0,10);assert.equal(format.format(row.starts),next+' 00:00');}
+ const legacy=structuredClone(f.settings);delete legacy.wf.dayTimes;delete legacy.methodical.dayTimes;
+ const updated=await f.call('PUT',{...body,settings:legacy});assert.equal(updated.status,200);assert.deepEqual((await updated.json()).settings.wf.dayTimes,f.settings.wf.dayTimes);
+ f.settings.wf.dayTimes=[];f.settings.methodical.dayTimes=[];assert.equal((await f.call('PUT',body)).status,200);assert.equal(f.env.DB.raw.prepare("SELECT count(*) n FROM jobs WHERE subscriber=? AND id LIKE '%|at|%'").get(f.id).n,0);
+ const config=await worker.fetch(new Request(f.env.SERVICE_URL+'/api/config'),f.env);assert.equal((await config.json()).features.dayTimes,true);
+});
+
+test('Revision migration preserves due reminders within the grace window and sent-job history',async()=>{
+ const data=JSON.parse(readFileSync(new URL('../data.json',import.meta.url))),f=fixture(),now=Date.now();
+ const event=data.events.filter(e=>e.semester===f.selection.semester&&e.company===f.selection.company&&e.platoon===f.selection.platoon&&eventKind(e,data)==='wf'&&eventStart(e)>now+300000).sort((a,b)=>eventStart(a)-eventStart(b))[0];assert.ok(event);
+ f.settings.wf.reminders=[{minutes:Math.floor((eventStart(event)-now)/60000)+1,enabled:true}];f.settings.methodical.enabled=false;
+ const response=await f.call('PUT',{subscription:f.subscription,selection:f.selection,settings:f.settings});assert.equal(response.status,200);
+ const jobs=buildSchedule(data,f.selection,f.settings,now-900000),due=jobs.find(j=>j.due<=now),future=jobs.find(j=>j.due>now);assert.ok(due&&future);
+ const id=f.id+'|'+due.key,sentId=f.id+'|'+future.key;
+ f.env.DB.raw.prepare('INSERT INTO jobs(id,subscriber,due,starts,payload) VALUES(?,?,?,?,?)').run(id,f.id,due.due,due.expires,JSON.stringify(due.payload));
+ f.env.DB.raw.prepare("UPDATE jobs SET state='sent',sent=? WHERE id=?").run(now,sentId);
+ f.env.DB.raw.prepare('UPDATE subscriptions SET revision=? WHERE id=?').run('2026-11-12-push-1',f.id);
+ const original=globalThis.fetch;let calls=0;
+ globalThis.fetch=async(url,init)=>{if(url===f.subscription.endpoint){calls++;return new Response(null,{status:201});}return worker.fetch(new Request(url,init),f.env);};
+ try{let pending;await worker.scheduled({},f.env,{waitUntil:p=>{pending=p;}});await pending;assert.equal(calls,1);assert.equal(f.env.DB.raw.prepare('SELECT state FROM jobs WHERE id=?').get(id).state,'sent');assert.equal(f.env.DB.raw.prepare('SELECT state FROM jobs WHERE id=?').get(sentId).state,'sent');
+  await worker.scheduled({},f.env,{waitUntil:p=>{pending=p;}});await pending;assert.equal(calls,1);
+ }finally{globalThis.fetch=original;}
 });

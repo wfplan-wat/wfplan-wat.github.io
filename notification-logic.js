@@ -3,25 +3,43 @@ import {filterEvents,isMethodicalEvent,isMakeupEvent,isReplacedEvent,makeupTitle
 import {blockStart} from './blocks.js';
 export {BLOCK_STARTS,blockStart} from './blocks.js';
 export const PLACE_LABELS={T:'TEREN',B:'BALON',B1:'BALON',B2:'BALON',B3:'BALON',H:'SWF',M:'SWF',U:'SWF',S:'SWF',G:'SWF',J:'SWF','Ż':'DRĄŻKI',P:'BASEN',L:'LTP',O:'OSF',N:'PIŁKA',K:'KOSZYKÓWKA',C:'BTS/BTZ',D:'ARCHIMEDES',A:'STADION',X:'AW4',F:'SIATKÓWKA',E:'SIŁOWNIA AW3'};
-export const defaultSettings=()=>({enabled:false,wf:{enabled:true,reminders:[{minutes:1440,enabled:true},{minutes:60,enabled:true}]},methodical:{enabled:true,reminders:[{minutes:10080,enabled:true},{minutes:2880,enabled:true},{minutes:1440,enabled:true},{minutes:60,enabled:true}]}});
-export function validateSettings(input){
+export const defaultSettings=()=>({enabled:false,wf:{enabled:true,reminders:[{minutes:1440,enabled:true},{minutes:60,enabled:true}],dayTimes:[]},methodical:{enabled:true,reminders:[{minutes:10080,enabled:true},{minutes:2880,enabled:true},{minutes:1440,enabled:true},{minutes:60,enabled:true}],dayTimes:[]}});
+export function validateSettings(input,previous){
  if(!input||typeof input.enabled!=='boolean')throw Error('Nieprawidłowe ustawienia powiadomień.');
  const out={enabled:input.enabled};
  for(const kind of ['wf','methodical']){
-  const group=input[kind];if(!group||typeof group.enabled!=='boolean'||!Array.isArray(group.reminders)||group.reminders.length>12)throw Error('Możesz ustawić do 12 przypomnień dla każdego rodzaju zajęć.');
+  const group=input[kind];
+  if(!group||typeof group.enabled!=='boolean'||!Array.isArray(group.reminders))throw Error('Nieprawidłowe ustawienia przypomnień.');
+  // Older clients omit dayTimes. Preserve saved clock reminders on their updates.
+  const dayTimes=Object.hasOwn(group,'dayTimes')?group.dayTimes:previous?.[kind]?.dayTimes||[];
+  if(!Array.isArray(dayTimes)||group.reminders.length+dayTimes.length>12)throw Error('Możesz ustawić łącznie do 12 przypomnień dla każdego rodzaju zajęć.');
   const used=new Set();out[kind]={enabled:group.enabled,reminders:group.reminders.map(r=>{
    if(!Number.isInteger(r.minutes)||r.minutes<1||r.minutes>43200||typeof r.enabled!=='boolean')throw Error('Wyprzedzenie musi wynosić od 1 minuty do 30 dni.');
    if(used.has(r.minutes))throw Error('To samo wyprzedzenie występuje dwa razy.');used.add(r.minutes);return {minutes:r.minutes,enabled:r.enabled};
   })};
+  const usedTimes=new Set();out[kind].dayTimes=dayTimes.map(r=>{
+   if(!r||typeof r.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)||typeof r.enabled!=='boolean')throw Error('Podaj godzinę w formacie HH:MM, od 00:00 do 23:59.');
+   if(usedTimes.has(r.time))throw Error('Ta sama godzina występuje dwa razy.');usedTimes.add(r.time);return {time:r.time,enabled:r.enabled};
+  });
  }return out;
 }
 const warsaw=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-// Convert civil Warsaw time to an instant, including CET/CEST transitions.
-export function eventStart(e){
- const time=blockStart(e);if(!time)return null;
- const civil=Date.parse(e.date+'T'+time+':00Z');if(!Number.isFinite(civil))return null;
- let result=civil;for(let i=0;i<3;i++){const p=Object.fromEntries(warsaw.formatToParts(result).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));const represented=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);result+=civil-represented;}return result;
+const dateOffsets=new Map();
+function offsetAt(instant){const p=Object.fromEntries(warsaw.formatToParts(instant).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)-instant;}
+// Repeated times use the first occurrence; a spring clock gap shifts forward.
+export function atWarsawTime(date,time){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time||''))return null;
+ const civil=Date.parse(date+'T'+time+':00Z');if(!Number.isFinite(civil)||new Date(civil).toISOString().slice(0,10)!==date)return null;
+ if(!dateOffsets.has(date)){
+  const midnight=Date.parse(date+'T00:00:00Z');dateOffsets.set(date,[...new Set([offsetAt(midnight),offsetAt(midnight+43200000)])]);
+  if(dateOffsets.size>366)dateOffsets.delete(dateOffsets.keys().next().value);
+ }
+ const offsets=dateOffsets.get(date);if(offsets.length===1)return civil-offsets[0];
+ const candidates=offsets.map(offset=>civil-offset),valid=candidates.filter(t=>t+offsetAt(t)===civil);
+ return valid.length?Math.min(...valid):candidates.filter(t=>t+offsetAt(t)>civil).sort((a,b)=>(a+offsetAt(a))-(b+offsetAt(b)))[0]??null;
 }
+export const eventStart=e=>atWarsawTime(e.date,blockStart(e));
+function dayEnd(date){const next=new Date(Date.parse(date+'T12:00:00Z')+86400000).toISOString().slice(0,10);return atWarsawTime(next,'00:00');}
 export function eventKind(e,data){return !isReplacedEvent(e)&&(isMethodicalEvent(e)||data.lessons[e.lesson]?.type==='instruktorsko-metodyczne')?'methodical':'wf';}
 export function actualTitle(e,data){return isMakeupEvent(e)?makeupTitle:isReplacedEvent(e)?replacementTitle:data.lessons[e.lesson]?.title||e.code;}
 export function notificationPlace(e,data){
@@ -36,22 +54,27 @@ export function leadText(minutes){
  if(minutes%60===0){const n=minutes/60;return `za ${n} ${plural(n,'godzinę','godziny','godzin')}`;}
  return `za ${minutes} ${plural(minutes,'minutę','minuty','minut')}`;
 }
-export function notificationPayload(e,data,minutes,origin='https://wfplan-wat.github.io'){
- const kind=eventKind(e,data),url=new URL('/',origin);
+export function notificationPayload(e,data,reminder,origin='https://wfplan-wat.github.io'){
+ const kind=eventKind(e,data),url=new URL('/',origin),start=blockStart(e),fixed=typeof reminder==='object';
  for(const key of ['semester','company','platoon','subgroup','date'])url.searchParams.set(key,e[key]??'');
- return {title:`${kind==='methodical'?'METODYKA':'WF'} ${leadText(minutes)} — ${notificationPlace(e,data)}`,body:`${actualTitle(e,data)}\n${e.date.split('-').reverse().join('.')} · ${blockStart(e)} · ${e.platoon}. pluton / ${e.company}. kompania`,url:url.href,tag:`wf-${e.semester}-${e.sheet}-${e.cell}-${minutes}`};
+ const timing=fixed?'dzisiaj'+(start?' o '+start:''):leadText(reminder),suffix=fixed?'at-'+reminder.time:reminder;
+ return {title:`${kind==='methodical'?'METODYKA':'WF'} ${timing} — ${notificationPlace(e,data)}`,body:`${actualTitle(e,data)}\n${e.date.split('-').reverse().join('.')} · ${start||'godzina rozpoczęcia niepodana'} · ${e.platoon}. pluton / ${e.company}. kompania`,url:url.href,tag:`wf-${e.semester}-${e.sheet}-${e.cell}-${suffix}`};
 }
 export function buildSchedule(data,selection,settings,now=Date.now()){
  settings=validateSettings(settings);if(!settings.enabled)return [];
  const jobs=[],seen=new Set();
  for(const e of filterEvents(data.events,selection)){
-  const starts=eventStart(e);if(starts===null||starts<=now)continue;
+  const starts=eventStart(e),expires=dayEnd(e.date);if(expires<=now)continue;
   const kind=eventKind(e,data),group=settings[kind];if(!group.enabled)continue;
+  const identity=[e.semester,e.date,e.block,e.lesson,e.location];
+  const add=(due,key,deadline,reminder)=>{
+   if(due===null||due<=now)return;
+   const duplicate=[...identity,due].join('|');if(seen.has(duplicate))return;seen.add(duplicate);
+   jobs.push({key:[...identity,key].join('|'),due,starts,expires:deadline,payload:notificationPayload(e,data,reminder)});
+  };
   for(const r of group.reminders){
-   const due=starts-r.minutes*60000;if(!r.enabled||due<=now)continue;
-   // Shared entries and subgroup duplicates must not produce duplicate notifications.
-   const key=[e.semester,e.date,e.block,e.lesson,e.location,r.minutes].join('|');if(seen.has(key))continue;seen.add(key);
-   jobs.push({key,due,starts,payload:notificationPayload(e,data,r.minutes)});
+   if(r.enabled&&starts!==null&&starts>now)add(starts-r.minutes*60000,r.minutes,starts,r.minutes);
   }
+  for(const r of group.dayTimes)if(r.enabled)add(atWarsawTime(e.date,r.time),'at|'+r.time,expires,{time:r.time});
  }return jobs.sort((a,b)=>a.due-b.due);
 }
