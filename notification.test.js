@@ -61,12 +61,22 @@ test('Shared IM/Z event respects each switch and deduplicates coincident alerts'
  s.methodical.enabled=false;assert.equal(jobs().length,1);
  s.assessment.enabled=false;assert.equal(jobs().length,0);
  s.methodical.enabled=true;assert.equal(jobs().length,2);
+ for (const {payload} of jobs()) {
+  assert.match(payload.title,/^METODYKA /);
+  assert.ok(payload.body.startsWith(data.lessons[exam.lesson].title+'\n'));
+ }
 });
 
-test('Older clients retain existing exam preferences and subscribers migrate their WF times',()=>{
+test('Exam push is opt-in even when a legacy subscriber has active WF reminders',()=>{
  const old=defaultSettings();delete old.assessment;old.enabled=true;
  old.wf.dayTimes=[{time:'07:10',enabled:true}];
- assert.deepEqual(validateSettings(old).assessment,old.wf);
+ assert.deepEqual(validateSettings(old).assessment,defaultSettings().assessment);
+ const jobs=buildSchedule(data,sel,old,0);
+ assert.ok(jobs.some(j=>j.payload.title.startsWith('WF ')));
+ assert.ok(jobs.every(j=>!j.payload.title.includes('ZALICZENIE')));
  const previous=defaultSettings();previous.assessment.dayTimes=[{time:'07:35',enabled:true}];
  assert.deepEqual(validateSettings(old,previous).assessment,previous.assessment);
+ previous.assessment.enabled=true;
+ assert.deepEqual(validateSettings(old,previous).assessment,previous.assessment);
+ assert.equal(validateSettings({...old,assessment:defaultSettings().assessment},previous).assessment.enabled,false);
 });

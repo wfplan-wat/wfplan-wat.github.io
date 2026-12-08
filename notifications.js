@@ -1,4 +1,4 @@
-import {defaultSettings,validateSettings,buildSchedule,reminderKinds} from './notification-logic.js?v=20261208-last-lessons';
+import {defaultSettings,validateSettings,buildSchedule,reminderKinds} from './notification-logic.js?v=20261208-exam-opt-in';
 
 const KEY='wfplan.notifications.v1',esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const units=[{value:1,label:'minut'},{value:60,label:'godzin'},{value:1440,label:'dni'}];

@@ -1,7 +1,7 @@
 import {selectedLessons} from './last-lessons.js?v=20261208-last-lessons';
 import {assessmentKind, assessmentTitle, assessmentNorms} from './assessments.js?v=20261208-exam-list';
 import {monthCells,shiftMonth} from './calendar.js?v=20261201-day-times';
-import {setupNotifications} from './notifications.js?v=20261208-last-lessons';
+import {setupNotifications} from './notifications.js?v=20261208-exam-opt-in';
 import {blockStart,blockLabel} from './blocks.js?v=20261201-day-times';
 const notifications=setupNotifications();
 import {locationButton,setupLocationMap} from './location-map.js';

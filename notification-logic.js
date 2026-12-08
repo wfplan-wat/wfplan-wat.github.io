@@ -17,10 +17,9 @@ export function validateSettings(input,previous){
  if(!input||typeof input.enabled!=='boolean')throw Error('Nieprawidłowe ustawienia powiadomień.');
  const out={enabled:input.enabled};
  for(const kind of reminderKinds){
-  // Preserve saved exam preferences on older clients; existing WF subscribers
-  // keep their previous times for exams when first migrating.
+  // Older clients omit the exam category. Only a saved choice can enable it.
   const group=kind==='assessment'&&!Object.hasOwn(input,kind)
-   ? previous?.assessment ?? (input.enabled ? out.wf : defaultSettings().assessment)
+   ? previous?.assessment ?? defaultSettings().assessment
    : input[kind];
   if(!group||typeof group.enabled!=='boolean'||!Array.isArray(group.reminders))throw Error('Nieprawidłowe ustawienia przypomnień.');
   // Older clients omit dayTimes. Preserve saved clock reminders on their updates.
@@ -76,7 +75,7 @@ function payloadForKind(e,data,reminder,kind,origin='https://wfplan-wat.github.i
  const url=new URL('/',origin),start=blockStart(e),fixed=typeof reminder==='object';
  for(const key of ['semester','company','platoon','subgroup','date'])url.searchParams.set(key,e[key]??'');
  const timing=fixed?'dzisiaj'+(start?' o '+start:''):leadText(reminder),suffix=fixed?'at-'+reminder.time:reminder;
- const exam=assessmentKind(e);
+ const exam=kind==='assessment' ? assessmentKind(e) : null;
  const description=exam=== 'run' ? assessmentTitle(e)+' · próba semestralna: bieg 3000 m w stroju sportowym.'
   : exam==='estimated' ? 'Przewidywane zaliczenie: '+assessmentTitle(e)+'. Termin według ostatnich zajęć grupy.'
   : exam ? assessmentTitle(e)+'. Plan nie wskazuje konkretnej próby.' : actualTitle(e,data);
