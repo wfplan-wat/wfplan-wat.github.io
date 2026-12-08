@@ -31,8 +31,9 @@
 .week button.active:has(.week-im-makeup){--event-color:#ffc5c5}
 .week button.active:has(.week-im-replaced){--event-color:#bedfff}
 .week button[data-day]:has(.dots:not(:empty)){border-color:var(--event-color);box-shadow:inset 0 0 0 1px var(--event-color)}
-.norm-selector{display:inline-flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:0 0 14px .65rem;color:#425147;font-size:.8rem}
+.norm-selector{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:12px 0;color:#594a3e;font-size:.8rem}
 .norm-selector .calendar-view-switch{margin:0}
+.norm-selector button{width:auto;margin:0;text-align:center}
 .week .week-z{font-weight:800;font-size:13px;line-height:1;color:#a64800}
 .week.month-view .week-z{font-size:15px}
 .week button[data-day]:has(.week-z){--event-color:#c25b12}
@@ -40,15 +41,23 @@
 .week button.active .week-z{color:#ffbf81}
 .assessment-badge{display:table;border-radius:5px;padding:3px 7px;background:#ffe4c5;color:#793500;font-size:.78rem;font-weight:700}
 .assessment-card{background:#fff7ed;border:1px solid #e8bf95;border-top:3px solid #ba5209}
-.assessment-card .eyebrow,.assessment-details summary{color:#8f4009}
+.assessment-card .eyebrow{color:#8f4009}
+.day-assessment{padding:18px 22px;margin-bottom:16px;border-radius:10px}
+.day-assessment h3{margin:4px 0 10px}
+.next-card.assessment-card{margin-top:20px;min-width:0}
+@media(min-width:901px){.workspace:has(#assessment-sidebar:not([hidden])){grid-template-columns:minmax(0,1fr) clamp(20rem,28vw,25rem)}}
+.assessment-countdown{display:table;margin:12px 0 8px;padding:4px 9px;border-radius:5px;background:#ffe4c5;color:#793500;font-size:.85rem;font-weight:700}
 .assessment-norms{font-size:.84rem;line-height:1.45;color:#392f25}
-.assessment-norms table{border-collapse:collapse;table-layout:fixed;width:100%;margin:.75rem 0}
+.norm-table-scroll{overflow-x:auto;margin:.75rem 0}
+.assessment-norms table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:17rem}
 .assessment-norms caption{text-align:left;font-weight:700;margin-bottom:.35rem}
 .assessment-norms th,.assessment-norms td{padding:.35rem .2rem;border-bottom:1px solid #e4d4c2;text-align:center;overflow-wrap:anywhere;vertical-align:middle}
-.assessment-norms th:first-child{width:42%;text-align:left}
+.assessment-norms th:first-child{width:30%;text-align:left}
+.assessment-norms tr>:last-child{width:25%;text-align:left}
+.assessment-norms td{font-variant-numeric:tabular-nums}
 .assessment-norms small{display:block;color:#675647;margin-top:.5rem}
 .assessment-norms a{color:#813900}
-@media(max-width:600px){.norm-selector{display:flex;margin-left:0}}
+@media(max-width:600px){.day-assessment{padding:15px}}
 .week button[data-day]:has(.week-im):has(.week-z){
   --im-edge:#527b31;--im-fill:#edf5e6;--im-selected:#304b31;
   --z-fill:#fff0dd;

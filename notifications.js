@@ -26,7 +26,10 @@ export function setupNotifications(){
   if(!config.ready)throw Error('Powiadomienia są chwilowo niedostępne.');return config;
  }
  function preview(){
-  try{draft=collect();const job=data&&selection?buildSchedule(data,selection,{...draft,enabled:true})[0]:null;
+  try{draft=collect();
+   const settings={...draft,enabled:true};
+   if($('assessment-push-settings').hidden)settings.assessment={...settings.assessment,enabled:false};
+   const job=data&&selection?buildSchedule(data,selection,settings)[0]:null;
    $('notification-preview').innerHTML=job?`<small>PRZYKŁAD NAJBLIŻSZEGO PRZYPOMNIENIA</small><strong>${esc(job.payload.title)}</strong><span>${esc(job.payload.body).replace(/\n/g,'<br>')}</span>`:'Brak przyszłych przypomnień przy tych ustawieniach.';
   }catch{$('notification-preview').textContent='Uzupełnij wyprzedzenia i godziny, aby zobaczyć podgląd.';}
  }
@@ -40,11 +43,13 @@ export function setupNotifications(){
   for(const id of ['reminders-'+kind,'day-times-'+kind])$(id).querySelectorAll('.remove-reminder').forEach(b=>b.onclick=()=>{b.parentElement.remove();if(id.startsWith('day-times-')&&!$(id).querySelector('.day-time-row'))$(id).innerHTML=emptyTimes;preview();});
  }
  function collect(){const result={enabled:$('notifications-enabled').checked};
-  for(const kind of reminderKinds)result[kind]={
+  for(const kind of reminderKinds){
+   if(kind==='assessment' && $('assessment-push-settings').hidden){result.assessment=state.settings.assessment;continue;}
+   result[kind]={
    enabled:$('notification-'+kind+'-enabled').checked,
    reminders:[...$('reminders-'+kind).children].map(row=>({enabled:row.querySelector('[data-enabled]').checked,minutes:Number(row.querySelector('[data-value]').value)*Number(row.querySelector('[data-unit]').value)})),
    dayTimes:[...$('day-times-'+kind).querySelectorAll('.day-time-row')].map(row=>({enabled:row.querySelector('[data-enabled]').checked,time:row.querySelector('[data-time]').value}))
-  };return validateSettings(result);
+  };}return validateSettings(result);
  }
  function render(){draft=structuredClone(state.settings);$('notifications-enabled').checked=draft.enabled;for(const kind of reminderKinds)renderGroup(kind);$('notification-group').textContent=groupLabel(selection);$('notification-test').disabled=!state.settings.enabled||busy;preview();}
  async function registration(){await navigator.serviceWorker.register('sw.js');return navigator.serviceWorker.ready;}
