@@ -3,7 +3,7 @@ import data from '../data.json' with {type:'json'};
 import {buildSchedule,validateSettings} from '../notification-logic.js';
 
 // Bump with changes to scheduling rules or bundled timetable. Existing sent jobs survive rebuilds.
-export const REVISION='2026-12-08-exam-push-1';
+export const REVISION='2026-12-08-last-lessons-1';
 const encoder=new TextEncoder();
 export const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))),v=>v.toString(16).padStart(2,'0')).join('');
 export function validEndpoint(endpoint){try{const u=new URL(endpoint);return u.protocol==='https:'&&!u.username&&!u.password&&(!u.port||u.port==='443')&&(u.hostname==='fcm.googleapis.com'||u.hostname==='fcmregistrations.googleapis.com'||u.hostname==='updates.push.services.mozilla.com'||u.hostname.endsWith('.push.services.mozilla.com')||u.hostname==='web.push.apple.com'||u.hostname.endsWith('.notify.windows.com'));}catch{return false;}}

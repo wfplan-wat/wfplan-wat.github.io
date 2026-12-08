@@ -1,11 +1,12 @@
-import {assessmentKind, assessmentTitle, assessmentNorms} from './assessments.js?v=20261208-norm-cards';
+import {selectedLessons} from './last-lessons.js?v=20261208-last-lessons';
+import {assessmentKind, assessmentTitle, assessmentNorms} from './assessments.js?v=20261208-last-lessons';
 import {monthCells,shiftMonth} from './calendar.js?v=20261201-day-times';
-import {setupNotifications} from './notifications.js?v=20261208-norm-cards';
+import {setupNotifications} from './notifications.js?v=20261208-last-lessons';
 import {blockStart,blockLabel} from './blocks.js?v=20261201-day-times';
 const notifications=setupNotifications();
 import {locationButton,setupLocationMap} from './location-map.js';
 const closeLocationMap=setupLocationMap();
-import {iso,addDays,monday,filterEvents,ics,isMethodicalEvent,isMakeupEvent,isReplacedEvent,methodicalEventLabel,makeupTitle,replacementTitle,nextMethodicalEvent,methodicalWarning} from './logic.js?v=20261201-day-times';
+import {iso,addDays,monday,ics,isMethodicalEvent,isMakeupEvent,isReplacedEvent,methodicalEventLabel,makeupTitle,replacementTitle,nextMethodicalEvent,methodicalWarning} from './logic.js?v=20261201-day-times';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateObj=s=>new Date(s+'T12:00:00');
@@ -20,6 +21,7 @@ try { showAssessments.checked = localStorage.getItem('wfplan.showAssessments') =
 function syncAssessmentVisibility() {
  const visible = showAssessments.checked;
  $('assessment-sidebar').hidden = !visible;
+ $('norm-settings').hidden = !visible;
  $('assessment-push-settings').hidden = !visible;
  $('assessment-push-settings').disabled = !visible;
 }
@@ -50,17 +52,18 @@ function choose(resetDate=false){
  if(resetDate){const sem=data.semesters.find(x=>x.id===selection.semester);day=today>=sem.start&&today<=sem.end?today:sem.start;}
  render();
 }
-function selected(){return filterEvents(data.events,selection);}
-function title(e){if(visibleAssessment(e))return assessmentTitle(e);if(isMakeupEvent(e))return makeupTitle;if(isReplacedEvent(e))return replacementTitle;return data.lessons[e.lesson]?.title||(e.lesson?'Opis niedostępny w programie 2024':e.code);}
+function selected(){return selectedLessons(data,selection);}
+function title(e){if(visibleAssessment(e) && !e.estimatedTrials)return assessmentTitle(e);if(isMakeupEvent(e))return makeupTitle;if(isReplacedEvent(e))return replacementTitle;return data.lessons[e.lesson]?.title||(e.lesson?'Opis niedostępny w programie 2024':e.code);}
 function place(e){return data.locations[e.location]?.name||'Miejsce nieokreślone';}
 function methodicalBadge(e){return isMethodicalEvent(e)?`<p class="methodical-badge${isMakeupEvent(e)?' makeup-badge':isReplacedEvent(e)?' replaced-badge':''}">${esc(methodicalEventLabel(e))}</p>`:'';}
 function eventHeading(e){return `${isMakeupEvent(e)||isReplacedEvent(e)?`<p class="original-topic${isReplacedEvent(e)?' blue-original':''}"><s>${esc(data.lessons[e.lesson]?.title)}</s></p>`:''}<h3${isMakeupEvent(e)||isReplacedEvent(e)?` class="replacement-topic${isReplacedEvent(e)?' blue-replacement':''}"`:''}>${esc(title(e))}</h3>`;}
 function assessmentBadge(event) {
+ if (visibleAssessment(event)==='estimated') return '<p class="assessment-badge">Z · Przewidywane zaliczenie</p>';
  return visibleAssessment(event) ? '<p class="assessment-badge">Z · Zaliczenie</p>' : '';
 }
 function normsTable(event) {
  const {rows, note, pointsUrl, source} = assessmentNorms(event, normProfile);
- const caption = assessmentKind(event) === 'run' ? 'Normy biegu' : 'Normy semestru';
+ const caption = assessmentKind(event) === 'run' ? 'Normy biegu' : event.estimatedTrials ? 'Normy próby' : 'Normy semestru';
  const profileLabel = normProfile === 'female' ? 'kobieta' : 'żołnierz';
  const body = rows.map(({name, grades, unit}) => `<tr>
    <th scope="row">${esc(name)}</th>
@@ -77,17 +80,10 @@ function normsTable(event) {
    ${pointsUrl ? `<a href="${esc(pointsUrl)}">Tabele wyników i punktów MON ↗</a>` : ''}
    <small>Rygory WF WAT · ${esc(source)}</small></div>`;
 }
-function normPanel(event) {
- const buttons = [['male','ŻOŁNIERZ'],['female','KOBIETA']].map(([value,label]) =>
-  `<button type="button" data-profile="${value}" aria-pressed="${value===normProfile}">${label}</button>`).join('');
- return `<div class="norm-panel" data-cell="${esc(event.cell)}">
-  <div class="norm-selector"><span>Normy zaliczeń</span><div class="calendar-view-switch" role="group" aria-label="Normy zaliczeń">${buttons}</div></div>
-  ${normsTable(event)}</div>`;
-}
 function dayAssessment(event) {
  if (!visibleAssessment(event)) return '';
- return `<section class="day-assessment assessment-card"><p class="eyebrow">ZALICZENIE</p>
-   <h3>${esc(assessmentTitle(event))}</h3>${normPanel(event)}</section>`;
+ return `<section class="day-assessment assessment-card"><p class="eyebrow">${event.estimatedTrials?'PRZEWIDYWANE ZALICZENIE':'ZALICZENIE'}</p>
+   <h3>${esc(assessmentTitle(event))}</h3>${normsTable(event)}</section>`;
 }
 function countdown(date, from) {
  const days = (Date.parse(date) - Date.parse(from)) / 86400000;
@@ -114,7 +110,7 @@ function render(){
  for(const view of ['week','month'])$('view-'+view).setAttribute('aria-pressed',String(calendarView===view));
  $('prev').setAttribute('aria-label',isMonth?'Poprzedni miesiąc':'Poprzedni tydzień');
  $('next').setAttribute('aria-label',isMonth?'Następny miesiąc':'Następny tydzień');
- $('week').innerHTML=(isMonth?weekdays.map(d=>`<span class="month-weekday" aria-hidden="true">${d}</span>`).join(''):'')+cells.map(d=>{if(!d)return '<span class="month-empty" aria-hidden="true"></span>';const dayEvents=all.filter(e=>e.date===d),count=dayEvents.length,dayMethodical=dayEvents.find(isMethodicalEvent);const hasAssessment=dayEvents.some(visibleAssessment);const marker=(dayMethodical?`<span class="week-im${isMakeupEvent(dayMethodical)?' week-im-makeup':isReplacedEvent(dayMethodical)?' week-im-replaced':''}" title="${esc(methodicalEventLabel(dayMethodical))}" aria-hidden="true">IM</span>`:hasAssessment?'':'<i class="dot"></i>'.repeat(Math.min(count,3)))+(hasAssessment?'<span class="week-z" aria-hidden="true">Z</span>':'');return `<button class="${d===day?'active':''} ${d===today?'today':''}" data-day="${d}" aria-label="${esc(format(d,{weekday:'long',day:'numeric',month:'long'}))}, ${count} wpisów${hasAssessment?', zaliczenie':''}${dayMethodical?', '+esc(methodicalEventLabel(dayMethodical)):''}" aria-pressed="${d===day}">${isMonth?'':`<span>${format(d,{weekday:'short'}).replace('.','')}</span>`}<span class="number">${dateObj(d).getDate()}</span><span class="dots">${marker}</span></button>`;}).join('');
+ $('week').innerHTML=(isMonth?weekdays.map(d=>`<span class="month-weekday" aria-hidden="true">${d}</span>`).join(''):'')+cells.map(d=>{if(!d)return '<span class="month-empty" aria-hidden="true"></span>';const dayEvents=all.filter(e=>e.date===d),count=dayEvents.length,dayMethodical=dayEvents.find(isMethodicalEvent);const hasAssessment=dayEvents.some(visibleAssessment);const zLabel=dayEvents.some(e=>visibleAssessment(e)==='estimated')?'Przewidywane zaliczenie':'Zaliczenie';const marker=(dayMethodical?`<span class="week-im${isMakeupEvent(dayMethodical)?' week-im-makeup':isReplacedEvent(dayMethodical)?' week-im-replaced':''}" title="${esc(methodicalEventLabel(dayMethodical))}" aria-hidden="true">IM</span>`:hasAssessment?'':'<i class="dot"></i>'.repeat(Math.min(count,3)))+(hasAssessment?`<span class="week-z" title="${zLabel}" aria-hidden="true">Z</span>`:'');return `<button class="${d===day?'active':''} ${d===today?'today':''}" data-day="${d}" aria-label="${esc(format(d,{weekday:'long',day:'numeric',month:'long'}))}, ${count} wpisów${hasAssessment?', '+zLabel:''}${dayMethodical?', '+esc(methodicalEventLabel(dayMethodical)):''}" aria-pressed="${d===day}">${isMonth?'':`<span>${format(d,{weekday:'short'}).replace('.','')}</span>`}<span class="number">${dateObj(d).getDate()}</span><span class="dots">${marker}</span></button>`;}).join('');
  $('week').querySelectorAll('button').forEach(b=>b.onclick=()=>{day=b.dataset.day;render();});
  const later=all.find(e=>e.date>day);
  $('events').innerHTML=onDay.length?onDay.map(event => card(event) + dayAssessment(event)).join(''):`<div class="empty"><div class="empty-icon">↗</div><h3>${selection.semester==='summer-2027'?'Czekamy na nowy rozkład':'Na ten dzień nie ma wpisów'}</h3>${selection.semester==='summer-2027'?'Przesłany arkusz letni dotyczy poprzedniego roku.':day<sem.start||day>sem.end?'Ta data znajduje się poza zakresem wybranego semestru.':'Wybierz inny dzień lub przejdź do kolejnych zajęć.'}${later?'<br><button id="next-event">Przejdź do kolejnych zajęć →</button>':''}</div>`;
@@ -128,7 +124,7 @@ function render(){
  $('upcoming-methodical').innerHTML=methodical?`${methodicalAlert?`<p class="methodical-warning"><span aria-hidden="true">⚠</span> ${esc(methodicalAlertText)}</p>`:''}<p class="next-date">${esc(format(methodical.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · blok ${esc(blockLabel(methodical))}</p><p class="methodical-next-code">${esc(methodical.code)}</p>${isMakeupEvent(methodical)?methodicalBadge(methodical):''}${eventHeading(methodical)}<div class="location">${locationButton(methodical.location,place(methodical))}</div><button id="goto-methodical" aria-label="Zobacz zajęcia instruktorsko-metodyczne w planie">Zobacz w planie <span>→</span></button>`:'<h3>Brak kolejnych zajęć</h3><p class="location">W wybranym semestrze nie ma kolejnych oznaczonych zajęć instruktorsko-metodycznych dla tej grupy.</p>';
  if($('goto-methodical'))$('goto-methodical').onclick=()=>{day=methodical.date;render();};
  const nextAssessment = all.find(event => event.date >= today && visibleAssessment(event));
- $('next-assessment').innerHTML = nextAssessment ? `<p class="assessment-countdown">${countdown(nextAssessment.date,today)}</p><p class="next-date">${esc(format(nextAssessment.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · blok ${esc(blockLabel(nextAssessment))}</p><p class="assessment-badge">Z · ${esc(nextAssessment.code)}</p><h3>${esc(assessmentTitle(nextAssessment))}</h3><div class="location">${locationButton(nextAssessment.location,place(nextAssessment))}</div>${normPanel(nextAssessment)}<button id="goto-assessment">Zobacz w planie <span>→</span></button>` : '<p>Brak kolejnych oznaczonych zaliczeń dla tej grupy.</p>';
+ $('next-assessment').innerHTML = nextAssessment ? `<p class="assessment-countdown">${countdown(nextAssessment.date,today)}</p><p class="next-date">${esc(format(nextAssessment.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · blok ${esc(blockLabel(nextAssessment))}</p><p class="assessment-badge">Z · ${nextAssessment.estimatedTrials?'Termin przewidywany · ':''}${esc(nextAssessment.code)}</p><h3>${esc(assessmentTitle(nextAssessment))}</h3><div class="location">${locationButton(nextAssessment.location,place(nextAssessment))}</div>${normsTable(nextAssessment)}<button id="goto-assessment">Zobacz w planie <span>→</span></button>` : '<p>Brak kolejnych oznaczonych zaliczeń dla tej grupy.</p>';
  if (nextAssessment) $('goto-assessment').onclick = () => { day=nextAssessment.date; render(); };
 
  const outdoors=onDay.some(e=>data.locations[e.location]?.outdoor);
@@ -136,21 +132,21 @@ function render(){
  $('tip-text').textContent=onDay.length?(outdoors?'Na obiekty zewnętrzne przyjdź już w jednolitym stroju sportowym, dobranym do pogody. Podczas zajęć bez smartfona i słuchawek.':'W miarę możliwości przyjdź przebrany, z obuwiem zmiennym w plecaku. Do budynku SWF wchodzisz z nauczycielem.'):'Wybierz dzień z zajęciami, aby sprawdzić wskazówki dotyczące stroju.';
  $('export').disabled=!all.length;
 }
-function changeNormProfile(event) {
+const normSettings = $('norm-settings');
+function syncNormButtons() {
+ for (const button of normSettings.querySelectorAll('button[data-profile]')) {
+  button.setAttribute('aria-pressed',String(button.dataset.profile === normProfile));
+ }
+}
+syncNormButtons();
+normSettings.onclick = event => {
  const button = event.target.closest('button[data-profile]');
  if (!button || button.dataset.profile === normProfile) return;
  normProfile = button.dataset.profile;
  try { localStorage.setItem('wfplan.normProfile',normProfile); } catch {}
- const eventsByCell = new Map(selected().map(event => [event.cell,event]));
- for (const panel of document.querySelectorAll('.norm-panel')) {
-  for (const option of panel.querySelectorAll('[data-profile]')) {
-   option.setAttribute('aria-pressed',String(option.dataset.profile === normProfile));
-  }
-  panel.querySelector('.assessment-norms').outerHTML = normsTable(eventsByCell.get(panel.dataset.cell));
- }
-}
-$('events').onclick = changeNormProfile;
-$('next-assessment').onclick = changeNormProfile;
+ syncNormButtons();
+ if (data) render();
+};
 document.addEventListener('visibilitychange', () => {
  if (!document.hidden && data && today !== warsawDate.format(new Date())) render();
 });

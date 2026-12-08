@@ -3,7 +3,7 @@ import {addDays,monday,filterEvents,ics,isMethodicalEvent,isMakeupEvent,isReplac
 const data=JSON.parse(fs.readFileSync(new URL('./data.json',import.meta.url)));
 test('Reference example: 4pl/23kp, Friday 9 October 2026',()=>{const events=filterEvents(data.events,{semester:'winter-2026',company:23,platoon:4});const e=events.find(e=>e.date==='2026-10-09');assert.equal(e.code,'O-2/33');assert.equal(e.cell,'F413');assert.equal(e.block,'3–4');assert.equal(e.instructor,'PS');assert.equal(data.lessons[e.lesson].page,15);assert.equal(data.lessons[e.lesson].hours,2);assert.equal(data.lessons[e.lesson].type,'instruktorsko-metodyczne');assert.equal(data.lessons[e.lesson].title,'Doskonalenie umiejętności indywidualnego pokonywania toru przeszkód w OSF.');});
 test('Summer archive keeps 2026 dates, no fabricated 2027 summer',()=>{const summer=data.events.filter(e=>e.semester==='summer-2026');assert.ok(summer.length>1000);assert.ok(summer.every(e=>e.date.startsWith('2026-')));assert.equal(data.events.filter(e=>e.semester==='summer-2027').length,0);assert.ok(data.semesters.find(s=>s.id==='summer-2027').warning);});
-test('Every entry retains provenance and valid calendar dates',()=>{const keys=new Set();for(const e of data.events){assert.match(e.cell,/^[A-Z]+\d+$/);assert.ok(e.company>=1&&e.platoon>=1);assert.equal(new Date(e.date+'T12:00:00Z').toISOString().slice(0,10),e.date);const key=e.sheet+e.cell;assert.ok(!keys.has(key));keys.add(key);}assert.equal(data.events.length,7511);});
+test('Every entry retains provenance and valid calendar dates',()=>{const keys=new Set();for(const e of data.events){assert.match(e.cell,/^[A-Z]+\d+$/);assert.ok(e.company>=1&&e.platoon>=1);assert.equal(new Date(e.date+'T12:00:00Z').toISOString().slice(0,10),e.date);const key=e.sheet+e.cell;assert.ok(!keys.has(key));keys.add(key);}assert.equal(data.events.length,7521);});
 test('Unmatched source codes stay unmatched',()=>{assert.equal(data.lessons['18/9'],undefined);assert.ok(data.events.some(e=>e.lesson==='4/710'));assert.equal(data.lessons['4/710'],undefined);});
 test('Date navigation respects month/year and daylight-saving boundaries',()=>{assert.equal(addDays('2026-12-31',1),'2027-01-01');assert.equal(addDays('2026-10-25',1),'2026-10-26');assert.equal(monday('2026-10-11'),'2026-10-05');});
 test('Subgroups include shared entries but exclude a different subgroup',()=>{const e=[{semester:'x',company:1,platoon:1,subgroup:'A',date:'2026-10-01',block:'1–2',cell:'A1'},{semester:'x',company:1,platoon:1,subgroup:'B',date:'2026-10-01',block:'1–2',cell:'A2'},{semester:'x',company:1,platoon:1,subgroup:'',date:'2026-10-01',block:'1–2',cell:'A3'}];assert.deepEqual(filterEvents(e,{semester:'x',company:1,platoon:1,subgroup:'A'}).map(e=>e.cell),['A1','A3']);});
@@ -22,7 +22,7 @@ test('VII semester methodical markers cover the supplied codes and all 23rd comp
  }
  assert.equal(isMethodicalEvent({semester:'winter-2026',company:23,platoon:4,lesson:'2/24'}),false);
  const actual=filterEvents(data.events,{semester:'winter-2026',company:23,platoon:4});
- assert.equal(actual.filter(isMethodicalEvent).length,7);
+ assert.equal(actual.filter(isMethodicalEvent).length,8);
  const nov9=actual.find(e=>e.date==='2026-11-09');
  assert.equal(nov9.lesson,'2/32');
  const exported=ics([nov9],data).replace(/\r\n /g,'');
@@ -58,7 +58,7 @@ test('Only November 30 is marked as a methodical makeup session',()=>{
 test('Platoons 1–3 follow the original program without platoon 4 substitutions',()=>{
  for(const platoon of [1,2,3]){
   const events=filterEvents(data.events,{semester:'winter-2026',company:23,platoon});
-  assert.equal(events.filter(isMethodicalEvent).length,6);
+  assert.equal(events.filter(isMethodicalEvent).length,7);
   for(const e of events){
    assert.equal(isMethodicalEvent(e),data.lessons[e.lesson]?.type==='instruktorsko-metodyczne');
    assert.equal(isMakeupEvent(e),false);
@@ -67,7 +67,7 @@ test('Platoons 1–3 follow the original program without platoon 4 substitutions
   assert.equal(isMakeupEvent({semester:'winter-2026',company:23,platoon,date:'2026-11-30',lesson:'2/24'}),false);
   assert.equal(isReplacedEvent({semester:'winter-2026',company:23,platoon,date:'2026-11-09',lesson:'2/32'}),false);
   const exported=ics(events,data).replace(/\r\n /g,'');
-  assert.equal((exported.match(new RegExp('SUMMARY:WF · '+methodicalLabel+' · ','g'))||[]).length,6);
+  assert.equal((exported.match(new RegExp('SUMMARY:WF · '+methodicalLabel+' · ','g'))||[]).length,7);
   assert.ok(!exported.includes('odrabianie'));
   assert.ok(!exported.includes('Nie odbyły się'));
   for(const e of events.filter(isMethodicalEvent))assert.ok(exported.replaceAll('\\,',',').replaceAll('\\;',';').includes(data.lessons[e.lesson].title));

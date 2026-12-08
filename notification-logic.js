@@ -1,4 +1,5 @@
-import {filterEvents,isMethodicalEvent,isMakeupEvent,isReplacedEvent,makeupTitle,replacementTitle} from './logic.js';
+import {selectedLessons} from './last-lessons.js';
+import {isMethodicalEvent,isMakeupEvent,isReplacedEvent,makeupTitle,replacementTitle} from './logic.js';
 
 import {blockStart} from './blocks.js';
 import {assessmentKind,assessmentTitle} from './assessments.js';
@@ -77,13 +78,15 @@ function payloadForKind(e,data,reminder,kind,origin='https://wfplan-wat.github.i
  const timing=fixed?'dzisiaj'+(start?' o '+start:''):leadText(reminder),suffix=fixed?'at-'+reminder.time:reminder;
  const exam=assessmentKind(e);
  const description=exam=== 'run' ? assessmentTitle(e)+' · próba semestralna: bieg 3000 m w stroju sportowym.'
+  : exam==='estimated' ? 'Przewidywane zaliczenie: '+assessmentTitle(e)+'. Termin według ostatnich zajęć grupy.'
   : exam ? assessmentTitle(e)+'. Plan nie wskazuje konkretnej próby.' : actualTitle(e,data);
- return {title:`${labels[kind]} ${timing} — ${notificationPlace(e,data)}`,body:`${description}\n${e.date.split('-').reverse().join('.')} · ${start||'godzina rozpoczęcia niepodana'} · ${e.platoon}. pluton / ${e.company}. kompania`,url:url.href,tag:`wf-${e.semester}-${e.sheet}-${e.cell}-${suffix}`};
+ const label=kind==='assessment' && exam==='estimated' ? 'PRZEWIDYWANE ZALICZENIE' : labels[kind];
+ return {title:`${label} ${timing} — ${notificationPlace(e,data)}`,body:`${description}\n${e.date.split('-').reverse().join('.')} · ${start||'godzina rozpoczęcia niepodana'} · ${e.platoon}. pluton / ${e.company}. kompania`,url:url.href,tag:`wf-${e.semester}-${e.sheet}-${e.cell}-${suffix}`};
 }
 export function buildSchedule(data,selection,settings,now=Date.now()){
  settings=validateSettings(settings);if(!settings.enabled)return [];
  const jobs=[],seen=new Set();
- for(const e of filterEvents(data.events,selection)){
+ for(const e of selectedLessons(data,selection)){
   const starts=eventStart(e),expires=dayEnd(e.date);if(expires<=now)continue;
   const base=eventKind(e,data),exam=assessmentKind(e);
   const kinds=exam ? (base==='methodical'?['assessment','methodical']:['assessment']) : [base];

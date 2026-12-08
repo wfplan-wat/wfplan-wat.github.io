@@ -25,7 +25,8 @@ for p in doc.paragraphs:
     m=re.match(r'^([A-ZŻ])\s*[–-]\s*(.*?)\s*[–-]\s*obiekt (zewnętrzny|wewnętrzny)',p.text)
     if m: locations[m[1]]={'name':m[2].strip(),'outdoor':m[3]=='zewnętrzny'}
 for n in [1,2,3]: locations[f'B{n}']={'name':f'Hala tartanowa, strefa B{n}'+(' — walka wręcz' if n==2 else ' — gimnastyka'),'outdoor':False}
-wb=openpyxl.load_workbook(next(DOWNLOADS.glob('rozklad_zajec_zima_lato_2026-2027*')),data_only=True)
+schedule = next(DOWNLOADS.glob('rozklad_zajec_zima_lato_2026-2027_akt_2026-10-22*.xlsx'))
+wb=openpyxl.load_workbook(schedule,data_only=True)
 events=[]; issues=[]; semesters=[]
 weekdays=['PONIEDZIAŁEK','WTOREK','ŚRODA','CZWARTEK','PIĄTEK','SOBOTA','NIEDZIELA']
 for ws in wb:
@@ -65,7 +66,7 @@ for ws in wb:
             else: issues.append('Other code '+raw)
             events.append(event)
 semesters.append({'id':'summer-2027','label':'Letni 2026/2027 · brak danych','warning':'W przesłanym pliku nie ma rozkładu na semestr letni 2026/2027. Zakładka „semestr L” dotyczy 2025/2026.','start':'2027-03-01','end':'2027-06-30'})
-output={'updated':'2026-09-30','semesters':semesters,'topics':topics,'lessons':lessons,'locations':locations,'events':events,'sourceFiles':{'schedule':next(DOWNLOADS.glob('rozklad_zajec_zima_lato_2026-2027*')).name,'program':'PROGRAM WYCHOWANIE 2024 (1).pdf','guidelines':next(DOWNLOADS.glob('wytyczne_do_zajec_z_wychowania_fizycznego_semestr_zimowy_2026_2027*')).name}}
+output={'updated':'2026-10-22','semesters':semesters,'topics':topics,'lessons':lessons,'locations':locations,'events':events,'sourceFiles':{'schedule':schedule.name,'program':'PROGRAM WYCHOWANIE 2024 (1).pdf','guidelines':next(DOWNLOADS.glob('wytyczne_do_zajec_z_wychowania_fizycznego_semestr_zimowy_2026_2027*')).name}}
 (ROOT/'data.json').write_text(json.dumps(output,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
 (ROOT/'import-report.json').write_text(json.dumps({'events':len(events),'lessons':len(lessons),'issues':dict(collections.Counter(issues))},ensure_ascii=False,indent=2),encoding='utf-8')
 print(len(events),'events;',len(lessons),'lessons;',dict(collections.Counter(issues)))
