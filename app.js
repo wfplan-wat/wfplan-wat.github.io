@@ -1,6 +1,6 @@
 import {assessmentKind, assessmentTitle, assessmentNorms} from './assessments.js?v=20261208-assessments';
 import {monthCells,shiftMonth} from './calendar.js?v=20261201-day-times';
-import {setupNotifications} from './notifications.js?v=20261201-day-times';
+import {setupNotifications} from './notifications.js?v=20261208-exam-push';
 import {blockStart,blockLabel} from './blocks.js?v=20261201-day-times';
 const notifications=setupNotifications();
 import {locationButton,setupLocationMap} from './location-map.js';

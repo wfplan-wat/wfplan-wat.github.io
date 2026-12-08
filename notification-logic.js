@@ -1,14 +1,26 @@
 import {filterEvents,isMethodicalEvent,isMakeupEvent,isReplacedEvent,makeupTitle,replacementTitle} from './logic.js';
 
 import {blockStart} from './blocks.js';
+import {assessmentKind,assessmentTitle} from './assessments.js';
 export {BLOCK_STARTS,blockStart} from './blocks.js';
 export const PLACE_LABELS={T:'TEREN',B:'BALON',B1:'BALON',B2:'BALON',B3:'BALON',H:'SWF',M:'SWF',U:'SWF',S:'SWF',G:'SWF',J:'SWF','Ż':'DRĄŻKI',P:'BASEN',L:'LTP',O:'OSF',N:'PIŁKA',K:'KOSZYKÓWKA',C:'BTS/BTZ',D:'ARCHIMEDES',A:'STADION',X:'AW4',F:'SIATKÓWKA',E:'SIŁOWNIA AW3'};
-export const defaultSettings=()=>({enabled:false,wf:{enabled:true,reminders:[{minutes:1440,enabled:true},{minutes:60,enabled:true}],dayTimes:[]},methodical:{enabled:true,reminders:[{minutes:10080,enabled:true},{minutes:2880,enabled:true},{minutes:1440,enabled:true},{minutes:60,enabled:true}],dayTimes:[]}});
+export const reminderKinds=['wf','methodical','assessment'];
+const preset=(enabled,minutes)=>({enabled,reminders:minutes.map(minutes=>({minutes,enabled:true})),dayTimes:[]});
+export const defaultSettings=()=>({
+ enabled:false,
+ wf:preset(true,[1440,60]),
+ methodical:preset(true,[10080,2880,1440,60]),
+ assessment:preset(false,[10080,2880,1440,60])
+});
 export function validateSettings(input,previous){
  if(!input||typeof input.enabled!=='boolean')throw Error('Nieprawidłowe ustawienia powiadomień.');
  const out={enabled:input.enabled};
- for(const kind of ['wf','methodical']){
-  const group=input[kind];
+ for(const kind of reminderKinds){
+  // Preserve saved exam preferences on older clients; existing WF subscribers
+  // keep their previous times for exams when first migrating.
+  const group=kind==='assessment'&&!Object.hasOwn(input,kind)
+   ? previous?.assessment ?? (input.enabled ? out.wf : defaultSettings().assessment)
+   : input[kind];
   if(!group||typeof group.enabled!=='boolean'||!Array.isArray(group.reminders))throw Error('Nieprawidłowe ustawienia przypomnień.');
   // Older clients omit dayTimes. Preserve saved clock reminders on their updates.
   const dayTimes=Object.hasOwn(group,'dayTimes')?group.dayTimes:previous?.[kind]?.dayTimes||[];
@@ -55,26 +67,39 @@ export function leadText(minutes){
  return `za ${minutes} ${plural(minutes,'minutę','minuty','minut')}`;
 }
 export function notificationPayload(e,data,reminder,origin='https://wfplan-wat.github.io'){
- const kind=eventKind(e,data),url=new URL('/',origin),start=blockStart(e),fixed=typeof reminder==='object';
+ const kind=assessmentKind(e)?'assessment':eventKind(e,data);
+ return payloadForKind(e,data,reminder,kind,origin);
+}
+const labels={wf:'WF',methodical:'METODYKA',assessment:'ZALICZENIE'};
+function payloadForKind(e,data,reminder,kind,origin='https://wfplan-wat.github.io'){
+ const url=new URL('/',origin),start=blockStart(e),fixed=typeof reminder==='object';
  for(const key of ['semester','company','platoon','subgroup','date'])url.searchParams.set(key,e[key]??'');
  const timing=fixed?'dzisiaj'+(start?' o '+start:''):leadText(reminder),suffix=fixed?'at-'+reminder.time:reminder;
- return {title:`${kind==='methodical'?'METODYKA':'WF'} ${timing} — ${notificationPlace(e,data)}`,body:`${actualTitle(e,data)}\n${e.date.split('-').reverse().join('.')} · ${start||'godzina rozpoczęcia niepodana'} · ${e.platoon}. pluton / ${e.company}. kompania`,url:url.href,tag:`wf-${e.semester}-${e.sheet}-${e.cell}-${suffix}`};
+ const exam=assessmentKind(e);
+ const description=exam=== 'run' ? assessmentTitle(e)+' · próba semestralna: bieg 3000 m w stroju sportowym.'
+  : exam ? assessmentTitle(e)+'. Plan nie wskazuje konkretnej próby.' : actualTitle(e,data);
+ return {title:`${labels[kind]} ${timing} — ${notificationPlace(e,data)}`,body:`${description}\n${e.date.split('-').reverse().join('.')} · ${start||'godzina rozpoczęcia niepodana'} · ${e.platoon}. pluton / ${e.company}. kompania`,url:url.href,tag:`wf-${e.semester}-${e.sheet}-${e.cell}-${suffix}`};
 }
 export function buildSchedule(data,selection,settings,now=Date.now()){
  settings=validateSettings(settings);if(!settings.enabled)return [];
  const jobs=[],seen=new Set();
  for(const e of filterEvents(data.events,selection)){
   const starts=eventStart(e),expires=dayEnd(e.date);if(expires<=now)continue;
-  const kind=eventKind(e,data),group=settings[kind];if(!group.enabled)continue;
+  const base=eventKind(e,data),exam=assessmentKind(e);
+  const kinds=exam ? (base==='methodical'?['assessment','methodical']:['assessment']) : [base];
   const identity=[e.semester,e.date,e.block,e.lesson,e.location];
-  const add=(due,key,deadline,reminder)=>{
+  const add=(kind,due,key,deadline,reminder)=>{
    if(due===null||due<=now)return;
    const duplicate=[...identity,due].join('|');if(seen.has(duplicate))return;seen.add(duplicate);
-   jobs.push({key:[...identity,key].join('|'),due,starts,expires:deadline,payload:notificationPayload(e,data,reminder)});
+   jobs.push({key:[...identity,key].join('|'),due,starts,expires:deadline,payload:payloadForKind(e,data,reminder,kind)});
   };
-  for(const r of group.reminders){
-   if(r.enabled&&starts!==null&&starts>now)add(starts-r.minutes*60000,r.minutes,starts,r.minutes);
+  // On a shared IM/Z lesson, keep both schedules and send one push at coincident times.
+  for(const kind of kinds){
+   const group=settings[kind];if(!group.enabled)continue;
+   for(const r of group.reminders){
+    if(r.enabled&&starts!==null&&starts>now)add(kind,starts-r.minutes*60000,r.minutes,starts,r.minutes);
+   }
+   for(const r of group.dayTimes)if(r.enabled)add(kind,atWarsawTime(e.date,r.time),'at|'+r.time,expires,{time:r.time});
   }
-  for(const r of group.dayTimes)if(r.enabled)add(atWarsawTime(e.date,r.time),'at|'+r.time,expires,{time:r.time});
  }return jobs.sort((a,b)=>a.due-b.due);
 }

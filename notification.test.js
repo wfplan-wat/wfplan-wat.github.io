@@ -35,3 +35,38 @@ test('No stale reminders, strict group/subgroup scope, defaults off',()=>{
 test('Every timetable notification fits the encrypted Web Push payload limit',()=>{
  for(const e of data.events)assert.ok(new TextEncoder().encode(JSON.stringify(notificationPayload(e,data,10080))).length<=3993,e.code);
 });
+
+test('Exam-only reminders use calendar classification, custom leads and Warsaw clock times',()=>{
+ const exam=data.events.find(e=>e.company===23&&e.platoon===4&&e.lesson==='18/7'&&e.semester===sel.semester);
+ const one={...data,events:[exam]};
+ const s=defaultSettings();s.enabled=true;
+ assert.equal(buildSchedule(one,sel,s,0).length,0);
+ s.wf.enabled=false;s.methodical.enabled=false;
+ s.assessment={enabled:true,reminders:[{minutes:90,enabled:true}],dayTimes:[{time:'06:15',enabled:true}]};
+ const jobs=buildSchedule(one,sel,s,0);
+ assert.deepEqual(jobs.map(j=>new Date(j.due).toISOString()),['2027-01-15T05:15:00.000Z','2027-01-15T07:20:00.000Z']);
+ for(const {payload} of jobs){assert.match(payload.title,/^ZALICZENIE /);assert.match(payload.body,/Sprawdzian · semestr VII\. Plan nie wskazuje konkretnej próby/);}
+ s.assessment.enabled=false;s.wf.enabled=true;
+ assert.deepEqual(buildSchedule(one,sel,s,0),[]);
+});
+
+test('Shared IM/Z event respects each switch and deduplicates coincident alerts',()=>{
+ const exam=data.events.find(e=>e.company===23&&e.platoon===4&&e.lesson==='2/31'&&e.semester===sel.semester);
+ const single={...data,events:[exam]},s=defaultSettings();s.enabled=true;
+ s.assessment={enabled:true,reminders:[{minutes:60,enabled:true}],dayTimes:[]};
+ s.methodical.reminders=[{minutes:120,enabled:true},{minutes:60,enabled:true}];
+ const jobs=()=>buildSchedule(single,sel,s,0);
+ assert.deepEqual(jobs().map(j=>j.payload.title.split(' ')[0]),['METODYKA','ZALICZENIE']);
+ assert.match(jobs()[1].payload.body,/3000 m/);
+ s.methodical.enabled=false;assert.equal(jobs().length,1);
+ s.assessment.enabled=false;assert.equal(jobs().length,0);
+ s.methodical.enabled=true;assert.equal(jobs().length,2);
+});
+
+test('Older clients retain existing exam preferences and subscribers migrate their WF times',()=>{
+ const old=defaultSettings();delete old.assessment;old.enabled=true;
+ old.wf.dayTimes=[{time:'07:10',enabled:true}];
+ assert.deepEqual(validateSettings(old).assessment,old.wf);
+ const previous=defaultSettings();previous.assessment.dayTimes=[{time:'07:35',enabled:true}];
+ assert.deepEqual(validateSettings(old,previous).assessment,previous.assessment);
+});
