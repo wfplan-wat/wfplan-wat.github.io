@@ -32,7 +32,28 @@ const combat = range => row('Walka w bliskim kontakcie (zakres ' + range + ')', 
 const combatNote = 'Walka w bliskim kontakcie wymaga obecności na wszystkich zajęciach lub rozliczenia nieobecności zajęciami ze sportów walki. Jedna ocena 2 ogranicza ocenę do 3, a co najmniej dwie oznaczają ocenę 2.';
 const runIV = female => row(sportRun, maxMinutes, female ? ['14:00','15:10','17:00'] : ['12:00','13:00','16:00'],'run');
 
-export function assessmentNorms(event, profile) {
+function remainingSemesterRows(exam, rows, groupLessons) {
+  const lessons = groupLessons.filter(e => e.semester === exam.semester && e.year === exam.year
+    && e.company === exam.company && e.platoon === exam.platoon);
+  const groups = exam.subgroup ? [exam.subgroup] : [...new Set(lessons.map(e => e.subgroup).filter(Boolean))];
+  if (!groups.length) groups.push('');
+  const separateTests = lessons.filter(e => ['run','estimated'].includes(assessmentKind(e)));
+  function hasSeparateTest(trial, group) {
+    return separateTests.some(e => {
+      if (e.subgroup && e.subgroup !== group) return false;
+      if (assessmentKind(e) === 'run') return trial === 'run';
+      return e.estimatedTrials.some(t => t.id === trial && (!t.groups.length || t.groups.includes(group)));
+    });
+  }
+  return rows.flatMap(row => {
+    if (!row.trial) return [row];
+    const remaining = groups.filter(group => !hasSeparateTest(row.trial, group));
+    if (!remaining.length) return [];
+    return remaining.length === groups.length ? [row] : [{...row, subgroups:remaining}];
+  });
+}
+
+export function assessmentNorms(event, profile, groupLessons = []) {
   const kind = assessmentKind(event);
   if (!kind) return null;
   const female = profile === 'female';
@@ -66,7 +87,6 @@ export function assessmentNorms(event, profile) {
         row('Skok przez skrzynię ' + (female ? '4-częściową' : '5-częściową'), execution, ['rozkroczny wzdłuż','kuczny wszerz','odwrotny wszerz'],'vault'),
         row('Ćwiczenia wolne', execution, ['stanie na głowie, 3 s','stanie na rękach przy drabinkach, 3 s','2 przewroty w przód'],'floor'),
         combat('I')];
-      result.note = 'O ocenie z gimnastyki decyduje niższa ocena z dwóch ćwiczeń. ' + combatNote;
       break;
     case 'III':
       result.rows = [
@@ -76,7 +96,6 @@ export function assessmentNorms(event, profile) {
         values(pushups, minReps, [60,50,40], [34,28,24]),
         values('Pływanie przez 6 min', 'min. m', [300,250,200], [275,225,175],'swim'),
         combat('II')];
-      result.note = combatNote;
       break;
     case 'IV':
       result.rows = [
@@ -86,14 +105,22 @@ export function assessmentNorms(event, profile) {
         row('BTS', maxSeconds, [45,55,65],'track'),
         values('BTZ', maxSeconds, ['30,0','32,5','34,0'], ['32,0','34,0','36,0'],'track'),
         combat('III'),methods];
-      result.note = 'BTZ można zaliczyć zamiast BTS. W BTZ na ocenę 3 drążek do wymyku ma wysokość ' + (female ? '160' : '200') + ' cm. ' + combatNote + ' ' + methodsNote;
       break;
     case 'V':
       result.rows = [row('Sprawdzian sprawności', 'suma punktów', ['80,0–100','68,0–79,9','60,0–67,9']),methods];
       result.note = 'Bieg 3000 m w stroju sportowym, koperta lub 10 × 10 m, skłony w 2 min i '+(female?'pompki na ławeczce':'podciąganie na drążku')+'. Wyniki prób przelicza się na punkty według wieku. Obowiązują również minima konkurencji. Tabele dla tego profilu zawiera załącznik nr '+(female?'4':'3')+' do rozporządzenia MON. ' + methodsNote;
       result.pointsUrl = 'https://eli.gov.pl/api/acts/DU/2024/396/text/O/D20240396.pdf';
   }
-  if (kind==='estimated') {
+  if (kind==='semester') {
+    result.rows = remainingSemesterRows(event, result.rows, groupLessons);
+    const listed = trial => result.rows.some(row => row.trial === trial);
+    const notes = [];
+    if (listed('floor') || listed('vault')) notes.push('O ocenie z gimnastyki decyduje niższa ocena z dwóch ćwiczeń.');
+    if (listed('track')) notes.push('BTZ można zaliczyć zamiast BTS. W BTZ na ocenę 3 drążek do wymyku ma wysokość ' + (female ? '160' : '200') + ' cm.');
+    if (listed('combat')) notes.push(combatNote);
+    if (event.year === 'IV') notes.push(methodsNote);
+    if (notes.length) result.note = notes.join(' ');
+  } else if (kind==='estimated') {
     const trials=event.estimatedTrials.map(t=>t.id);
     result.rows=result.rows.filter(row=>trials.includes(row.trial));
     result.note='Termin przewidywany na podstawie ostatnich pasujących zajęć grupy. Potwierdź termin u prowadzącego.';

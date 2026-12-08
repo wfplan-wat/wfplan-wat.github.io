@@ -1,5 +1,5 @@
 import {selectedLessons} from './last-lessons.js?v=20261208-last-lessons';
-import {assessmentKind, assessmentTitle, assessmentNorms} from './assessments.js?v=20261208-last-lessons';
+import {assessmentKind, assessmentTitle, assessmentNorms} from './assessments.js?v=20261208-exam-list';
 import {monthCells,shiftMonth} from './calendar.js?v=20261201-day-times';
 import {setupNotifications} from './notifications.js?v=20261208-last-lessons';
 import {blockStart,blockLabel} from './blocks.js?v=20261201-day-times';
@@ -61,14 +61,15 @@ function assessmentBadge(event) {
  if (visibleAssessment(event)==='estimated') return '<p class="assessment-badge">Z · Przewidywane zaliczenie</p>';
  return visibleAssessment(event) ? '<p class="assessment-badge">Z · Zaliczenie</p>' : '';
 }
-function normsTable(event) {
- const {rows, note, pointsUrl, source} = assessmentNorms(event, normProfile);
- const caption = assessmentKind(event) === 'run' ? 'Normy biegu' : event.estimatedTrials ? 'Normy próby' : 'Normy semestru';
+function normsTable(event, groupLessons) {
+ const {rows, note, pointsUrl, source} = assessmentNorms(event, normProfile, groupLessons);
+ const caption = assessmentKind(event) === 'run' ? 'Normy biegu' : event.estimatedTrials ? 'Normy próby' : 'Próby bez osobnego terminu';
  const profileLabel = normProfile === 'female' ? 'kobieta' : 'żołnierz';
- const body = rows.map(({name, grades, unit}) => `<tr>
-   <th scope="row">${esc(name)}</th>
+ const body = rows.map(({name, grades, unit, subgroups}) => `<tr>
+   <th scope="row">${esc(name)}${subgroups ? `<br><small>Podgrupa: ${esc(subgroups.join(', '))}</small>` : ''}</th>
    ${grades.map(score => `<td>${esc(score)}</td>`).join('')}
    <td>${esc(unit)}</td></tr>`).join('');
+ if (!rows.length) return '<p class="assessment-norms">Wszystkie próby mają już osobne terminy w planie.</p>';
  return `<div class="assessment-norms">
    ${assessmentKind(event) === 'semester' ? '<p>Plan nie wskazuje, które próby odbędą się tego dnia.</p>' : ''}
    <div class="norm-table-scroll" tabindex="0" role="region" aria-label="Tabela norm">
@@ -80,10 +81,10 @@ function normsTable(event) {
    ${pointsUrl ? `<a href="${esc(pointsUrl)}">Tabele wyników i punktów MON ↗</a>` : ''}
    <small>Rygory WF WAT · ${esc(source)}</small></div>`;
 }
-function dayAssessment(event) {
+function dayAssessment(event, groupLessons) {
  if (!visibleAssessment(event)) return '';
  return `<section class="day-assessment assessment-card"><p class="eyebrow">${event.estimatedTrials?'PRZEWIDYWANE ZALICZENIE':'ZALICZENIE'}</p>
-   <h3>${esc(assessmentTitle(event))}</h3>${normsTable(event)}</section>`;
+   <h3>${esc(assessmentTitle(event))}</h3>${normsTable(event, groupLessons)}</section>`;
 }
 function countdown(date, from) {
  const days = (Date.parse(date) - Date.parse(from)) / 86400000;
@@ -113,7 +114,7 @@ function render(){
  $('week').innerHTML=(isMonth?weekdays.map(d=>`<span class="month-weekday" aria-hidden="true">${d}</span>`).join(''):'')+cells.map(d=>{if(!d)return '<span class="month-empty" aria-hidden="true"></span>';const dayEvents=all.filter(e=>e.date===d),count=dayEvents.length,dayMethodical=dayEvents.find(isMethodicalEvent);const hasAssessment=dayEvents.some(visibleAssessment);const zLabel=dayEvents.some(e=>visibleAssessment(e)==='estimated')?'Przewidywane zaliczenie':'Zaliczenie';const marker=(dayMethodical?`<span class="week-im${isMakeupEvent(dayMethodical)?' week-im-makeup':isReplacedEvent(dayMethodical)?' week-im-replaced':''}" title="${esc(methodicalEventLabel(dayMethodical))}" aria-hidden="true">IM</span>`:hasAssessment?'':'<i class="dot"></i>'.repeat(Math.min(count,3)))+(hasAssessment?`<span class="week-z" title="${zLabel}" aria-hidden="true">Z</span>`:'');return `<button class="${d===day?'active':''} ${d===today?'today':''}" data-day="${d}" aria-label="${esc(format(d,{weekday:'long',day:'numeric',month:'long'}))}, ${count} wpisów${hasAssessment?', '+zLabel:''}${dayMethodical?', '+esc(methodicalEventLabel(dayMethodical)):''}" aria-pressed="${d===day}">${isMonth?'':`<span>${format(d,{weekday:'short'}).replace('.','')}</span>`}<span class="number">${dateObj(d).getDate()}</span><span class="dots">${marker}</span></button>`;}).join('');
  $('week').querySelectorAll('button').forEach(b=>b.onclick=()=>{day=b.dataset.day;render();});
  const later=all.find(e=>e.date>day);
- $('events').innerHTML=onDay.length?onDay.map(event => card(event) + dayAssessment(event)).join(''):`<div class="empty"><div class="empty-icon">↗</div><h3>${selection.semester==='summer-2027'?'Czekamy na nowy rozkład':'Na ten dzień nie ma wpisów'}</h3>${selection.semester==='summer-2027'?'Przesłany arkusz letni dotyczy poprzedniego roku.':day<sem.start||day>sem.end?'Ta data znajduje się poza zakresem wybranego semestru.':'Wybierz inny dzień lub przejdź do kolejnych zajęć.'}${later?'<br><button id="next-event">Przejdź do kolejnych zajęć →</button>':''}</div>`;
+ $('events').innerHTML=onDay.length?onDay.map(event => card(event) + dayAssessment(event, all)).join(''):`<div class="empty"><div class="empty-icon">↗</div><h3>${selection.semester==='summer-2027'?'Czekamy na nowy rozkład':'Na ten dzień nie ma wpisów'}</h3>${selection.semester==='summer-2027'?'Przesłany arkusz letni dotyczy poprzedniego roku.':day<sem.start||day>sem.end?'Ta data znajduje się poza zakresem wybranego semestru.':'Wybierz inny dzień lub przejdź do kolejnych zajęć.'}${later?'<br><button id="next-event">Przejdź do kolejnych zajęć →</button>':''}</div>`;
  if($('next-event'))$('next-event').onclick=()=>{day=later.date;render();};
  const upcoming=all.find(e=>e.date>=today);
  $('upcoming').innerHTML=upcoming?`<p class="next-date">${esc(format(upcoming.date,{weekday:'long',day:'numeric',month:'long'}))} · blok ${esc(blockLabel(upcoming))}</p>${methodicalBadge(upcoming)}${assessmentBadge(upcoming)}${eventHeading(upcoming)}<div class="location">${locationButton(upcoming.location,place(upcoming))}</div><button id="goto-upcoming">Zobacz w planie <span>→</span></button>`:'<h3>Brak kolejnych zajęć</h3><p class="location">W wybranym semestrze nie ma przyszłych wpisów dla tej grupy.</p>';
@@ -124,7 +125,7 @@ function render(){
  $('upcoming-methodical').innerHTML=methodical?`${methodicalAlert?`<p class="methodical-warning"><span aria-hidden="true">⚠</span> ${esc(methodicalAlertText)}</p>`:''}<p class="next-date">${esc(format(methodical.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · blok ${esc(blockLabel(methodical))}</p><p class="methodical-next-code">${esc(methodical.code)}</p>${isMakeupEvent(methodical)?methodicalBadge(methodical):''}${eventHeading(methodical)}<div class="location">${locationButton(methodical.location,place(methodical))}</div><button id="goto-methodical" aria-label="Zobacz zajęcia instruktorsko-metodyczne w planie">Zobacz w planie <span>→</span></button>`:'<h3>Brak kolejnych zajęć</h3><p class="location">W wybranym semestrze nie ma kolejnych oznaczonych zajęć instruktorsko-metodycznych dla tej grupy.</p>';
  if($('goto-methodical'))$('goto-methodical').onclick=()=>{day=methodical.date;render();};
  const nextAssessment = all.find(event => event.date >= today && visibleAssessment(event));
- $('next-assessment').innerHTML = nextAssessment ? `<p class="assessment-countdown">${countdown(nextAssessment.date,today)}</p><p class="next-date">${esc(format(nextAssessment.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · blok ${esc(blockLabel(nextAssessment))}</p><p class="assessment-badge">Z · ${nextAssessment.estimatedTrials?'Termin przewidywany · ':''}${esc(nextAssessment.code)}</p><h3>${esc(assessmentTitle(nextAssessment))}</h3><div class="location">${locationButton(nextAssessment.location,place(nextAssessment))}</div>${normsTable(nextAssessment)}<button id="goto-assessment">Zobacz w planie <span>→</span></button>` : '<p>Brak kolejnych oznaczonych zaliczeń dla tej grupy.</p>';
+ $('next-assessment').innerHTML = nextAssessment ? `<p class="assessment-countdown">${countdown(nextAssessment.date,today)}</p><p class="next-date">${esc(format(nextAssessment.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · blok ${esc(blockLabel(nextAssessment))}</p><p class="assessment-badge">Z · ${nextAssessment.estimatedTrials?'Termin przewidywany · ':''}${esc(nextAssessment.code)}</p><h3>${esc(assessmentTitle(nextAssessment))}</h3><div class="location">${locationButton(nextAssessment.location,place(nextAssessment))}</div>${normsTable(nextAssessment, all)}<button id="goto-assessment">Zobacz w planie <span>→</span></button>` : '<p>Brak kolejnych oznaczonych zaliczeń dla tej grupy.</p>';
  if (nextAssessment) $('goto-assessment').onclick = () => { day=nextAssessment.date; render(); };
 
  const outdoors=onDay.some(e=>data.locations[e.location]?.outdoor);

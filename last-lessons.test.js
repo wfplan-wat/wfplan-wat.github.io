@@ -32,3 +32,33 @@ test('Shared lessons, subgroups, block order and dedicated test precedence',()=>
   dataset.lessons={...data.lessons,'5/2':{title:'Sprawdzian pływania na 50 m'}};
   assert.deepEqual(hits(group),[]);
 });
+
+test('A generic semester exam lists only trials without a separate confirmed or estimated sitting',()=>{
+  const lessons=selectedLessons(data,group);
+  const exam=lessons.find(e=>e.date==='2027-01-15');
+  for(const profile of ['male','female']){
+    const norms=assessmentNorms(exam,profile,lessons);
+    assert.deepEqual(norms.rows.map(r=>r.name),['Skłony w 2 min','Podciąganie','Metodyka WF']);
+    assert.doesNotMatch(norms.note,/BTZ|bliskim kontakcie/);
+    const run=lessons.find(e=>assessmentKind(e)==='run');
+    assert.deepEqual(assessmentNorms(run,profile,lessons).rows.map(r=>r.trial),['run']);
+    const track=lessons.find(e=>e.estimatedTrials?.some(t=>t.id==='track'));
+    assert.deepEqual(assessmentNorms(track,profile,lessons).rows.map(r=>r.name),['BTS','BTZ']);
+  }
+});
+
+test('Separate assessments apply only to the same group, year and semester',()=>{
+  const exam={...group,year:'III',subgroup:'',lesson:'18/5'};
+  const swim={...exam,lesson:'5/2',estimatedTrials:[{id:'swim',groups:['A']}]};
+  const events=[exam,swim,{...exam,subgroup:'A'},{...exam,subgroup:'B'}];
+  for(const different of [{platoon:1},{company:1},{year:'I'},{semester:'summer-2026'}]){
+    events.push({...swim,...different,estimatedTrials:[{id:'swim',groups:[]}]});
+  }
+  const swimRows = (exam,events) => assessmentNorms(exam,'female',events).rows.filter(r=>r.trial==='swim');
+  assert.deepEqual(swimRows(exam,events)[0].subgroups,['B']);
+  assert.deepEqual(swimRows({...exam,subgroup:'A'},events),[]);
+  assert.equal(swimRows({...exam,subgroup:'B'},events)[0].subgroups,undefined);
+  const allAssigned=[...events,{...swim,subgroup:'B',estimatedTrials:[{id:'swim',groups:[]}]}];
+  assert.deepEqual(swimRows(exam,allAssigned),[]);
+  assert.equal(swimRows(exam,[exam])[0].subgroups,undefined);
+});
